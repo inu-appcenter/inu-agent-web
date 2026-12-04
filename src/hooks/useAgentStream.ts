@@ -354,6 +354,32 @@ export function useAgentStream() {
         }
         processedActionIdsRef.current.add(actionResult.action_id);
 
+        if (actionResult.error_code === "EXTENSION_CONTEXT_INVALIDATED") {
+          window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id !== targetRoomId
+                ? r
+                : {
+                    ...r,
+                    messages: r.messages.map((msg) =>
+                      msg.id === targetMsgId
+                        ? {
+                            ...msg,
+                            content:
+                              "확장 프로그램이 업데이트되어 페이지를 새로고침해야 합니다. 상단 새로고침 버튼을 누른 뒤 다시 시도해 주세요.",
+                            cards: [],
+                            isStreaming: false,
+                          }
+                        : msg
+                    ),
+                  }
+            )
+          );
+          setIsLoading(false);
+          return;
+        }
+
         // 0. 미인증(AUTH_REQUIRED / NO_CREDENTIALS) 시 확장 전용 로그인 창을 띄우고 1회 자동 재시도
         if (
           !actionResult.success &&
@@ -367,12 +393,18 @@ export function useAgentStream() {
           authRetryAttemptedRef.current = true;
           const pendingInstruction = lastPendingInstructionRef.current;
           const authRes = await agentWebBridge.sendAction("openPortalAuthModal", null, 180000);
+          if (authRes.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
+            window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
+          }
           if (authRes.success) {
             const retryRes = await agentWebBridge.sendAction(
               "executeAgentAction",
               { instruction: pendingInstruction },
               45000,
             );
+            if (retryRes.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
+              window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
+            }
             actionResult = {
               action_id: pendingInstruction.action_id,
               success: retryRes.success,
@@ -380,6 +412,36 @@ export function useAgentStream() {
               error_code: retryRes.errorCode,
               error_message: retryRes.errorMessage,
             };
+          } else if (authRes.errorCode === "AUTH_CANCELLED") {
+            setRooms((prev) =>
+              prev.map((r) =>
+                r.id !== targetRoomId
+                  ? r
+                  : {
+                      ...r,
+                      messages: r.messages.map((msg) =>
+                        msg.id === targetMsgId
+                          ? {
+                              ...msg,
+                              content:
+                                "포털 연동이 취소되었습니다. 아래 버튼을 눌러 언제든 다시 연동할 수 있어요.",
+                              cards: [
+                                {
+                                  card_type: "COMPONENT_CARD",
+                                  type: "PORTAL_AUTH_REQUIRED",
+                                  title: "포털 계정 연동이 필요해요",
+                                  data: {},
+                                } as GenerativeCard,
+                              ],
+                              isStreaming: false,
+                            }
+                          : msg
+                      ),
+                    }
+              )
+            );
+            setIsLoading(false);
+            return;
           }
         }
 
@@ -1006,6 +1068,30 @@ export function useAgentStream() {
                   );
                 } else if (isExtensionAgentEnvironment()) {
                   // Standalone PC browser with Chrome Extension ("인천대 서비스 연동 도우미")
+                  const needsConfirm =
+                    action.action_type === "MUTATION" ||
+                    action.requires_confirmation === true;
+                  if (needsConfirm) {
+                    const label =
+                      action.ui_label || "학교 시스템 변경 작업을 실행";
+                    const confirmed = window.confirm(
+                      `${label}하시겠습니까?\n확인을 누르면 브라우저 세션으로 즉시 실행됩니다.`,
+                    );
+                    if (!confirmed) {
+                      window.dispatchEvent(
+                        new CustomEvent("intipAgentResult", {
+                          detail: {
+                            type: "executeAgentActionResult",
+                            requestId: action.action_id,
+                            success: false,
+                            errorCode: "USER_CANCELLED",
+                            errorMessage: "사용자가 작업 실행을 취소했습니다.",
+                          },
+                        }),
+                      );
+                      continue;
+                    }
+                  }
                   void agentWebBridge
                     .sendAction("executeAgentAction", { instruction: action }, 45000)
                     .then((extRes) => {

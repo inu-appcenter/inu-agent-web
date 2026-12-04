@@ -81,6 +81,9 @@ export interface ClientActionInstruction {
   session_id?: string;
   auth_domain: "LIBRARY" | "PORTAL" | "LMS" | "NONE";
   protocol: "HTTP_REST" | "NEXACRO_SSV";
+  action_type?: "READ" | "MUTATION" | "DOWNLOAD";
+  requires_confirmation?: boolean;
+  ui_label?: string;
   request: ClientActionRequest;
   extraction_rules?: Record<string, any>;
 }

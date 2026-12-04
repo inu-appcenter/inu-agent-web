@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { X } from "lucide-react";
 import { useAgentStream } from "./hooks/useAgentStream";
+import { useExtensionSession } from "./hooks/useExtensionSession";
+import { isMobileAppEnvironment } from "./utils/navigation";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { QuickPrompts } from "./components/chat/QuickPrompts";
@@ -124,6 +126,14 @@ export default function App() {
     );
   }, []);
 
+  const showExtensionControls = useMemo(() => {
+    if (isFloatingMode || isMobileAppEnvironment()) return false;
+    const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    return !isMobileBrowser;
+  }, [isFloatingMode]);
+
+  const extensionSession = useExtensionSession(clearHistory);
+
   const lastAssistantMessage = useMemo(() => {
     return [...currentRoom.messages].reverse().find((m) => m.role === "assistant");
   }, [currentRoom.messages]);
@@ -206,7 +216,26 @@ export default function App() {
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           onNewChat={handleNewChat}
           clientTenant={clientTenant}
+          showExtensionControls={showExtensionControls}
+          extensionSession={extensionSession}
+          onOpenAuthModal={() => void extensionSession.openAuthModal()}
+          onUnlinkPortal={(alsoClear) => void extensionSession.unlinkPortal(alsoClear)}
         />
+
+        {extensionSession.contextInvalidated && (
+          <div className="z-20 w-full px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
+            <span>
+              확장 프로그램이 업데이트되었습니다. 페이지를 새로고침하면 바로 이어서 이용할 수 있어요.
+            </span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="shrink-0 px-3 py-1 rounded-lg bg-amber-900 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
+            >
+              새로고침
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Chat Message Area */}
         <div

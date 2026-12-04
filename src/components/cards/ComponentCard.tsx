@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ComponentCardData } from "../../types/agent";
 import {
   BookOpen,
@@ -646,10 +646,30 @@ export const ComponentCard: React.FC<Props> = ({
   // 5. 포털 계정 연동 안내 카드 (PORTAL_AUTH_REQUIRED / LMS_AUTH_REQUIRED 공통)
   if (type === "PORTAL_AUTH_REQUIRED" || type === "LMS_AUTH_REQUIRED") {
     const isApp = isMobileAppEnvironment(cardData.clientContext);
-    const isExtension = isExtensionAgentEnvironment();
+    const [isExtension, setIsExtension] = useState<boolean>(() =>
+      isExtensionAgentEnvironment(),
+    );
+    const isMobileBrowser =
+      typeof navigator !== "undefined" &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+    useEffect(() => {
+      if (isApp || isExtension) return;
+      const handleReady = () => setIsExtension(true);
+      window.addEventListener("inuCampusExtensionReady", handleReady);
+      window.addEventListener("unidormExtensionReady", handleReady);
+      return () => {
+        window.removeEventListener("inuCampusExtensionReady", handleReady);
+        window.removeEventListener("unidormExtensionReady", handleReady);
+      };
+    }, [isApp, isExtension]);
 
     const handleOpenExtensionAuth = async () => {
       const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+      if (res.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
+        window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
+        return;
+      }
       if (res.success && onRetry) {
         onRetry(lastUserQuery);
       }
@@ -690,6 +710,54 @@ export const ComponentCard: React.FC<Props> = ({
 
     // 5-A. 모바일 앱·PC 확장 둘 다 없는 일반 웹 브라우저 환경
     if (!isApp && !isExtension) {
+      if (!isMobileBrowser) {
+        return (
+          <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div className="font-bold text-slate-900 text-base mb-1">
+              크롬 확장이 필요해요
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed mb-3.5">
+              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 서버를 거치지 않고 내 브라우저(인천대 서비스 연동 도우미)에서만 실행됩니다.
+            </p>
+
+            <div className="mb-4 p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-left">
+              <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside pl-0.5">
+                <li><strong className="text-slate-700">기본 학적 정보</strong> (취득 학점, 성적, 학적 상태)</li>
+                <li><strong className="text-slate-700">이러닝 LMS</strong> (과제 마감 알림 및 수강 강좌)</li>
+                <li><strong className="text-slate-700">학산도서관</strong> (열람실 좌석 및 스터디룸 예약)</li>
+              </ul>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <a
+                href="https://github.com/inu-appcenter/inu-campus-extension/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>크롬 확장 설치하기</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isExtensionAgentEnvironment()) {
+                    setIsExtension(true);
+                  } else if (onRetry) {
+                    onRetry(lastUserQuery);
+                  }
+                }}
+                className="w-full py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                <span>설치 완료 후 다시 확인하기</span>
+              </button>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="w-full bg-white rounded-2xl border border-blue-100 shadow-sm p-5 hover:shadow-md transition-shadow">
           <div className="flex flex-col items-center text-center pb-3 border-b border-slate-100">
@@ -697,10 +765,10 @@ export const ComponentCard: React.FC<Props> = ({
               <Smartphone className="w-6 h-6 stroke-[2]" />
             </div>
             <div className="font-bold text-slate-800 text-base md:text-lg mb-1">
-              로컬 연동 환경이 필요해요
+              모바일 앱에서 이용할 수 있어요
             </div>
             <p className="text-xs text-slate-500 leading-relaxed max-w-md">
-              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 PC 크롬 확장(인천대 서비스 연동 도우미) 또는 모바일 앱에서만 실행됩니다.
+              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 모바일 앱 또는 PC 크롬 확장에서만 실행됩니다.
             </p>
           </div>
 
@@ -745,7 +813,12 @@ export const ComponentCard: React.FC<Props> = ({
       );
     }
 
-    // 5-B. 모바일 앱 환경인 경우 (App Environment & Not Linked)
+    // 5-B / 5-C. PC 크롬 확장 또는 모바일 앱 환경 (미연동 상태)
+    const storageNotice =
+      !isApp && isExtension
+        ? "학적 정보, 이러닝(LMS) 과제, 도서관 이용을 위해 최초 1회 포털 계정 연동이 필요합니다. 입력하신 정보는 이 브라우저 메모리(세션)에만 보관되며 브라우저 종료 또는 60분 미사용 시 자동 삭제됩니다."
+        : "학적 정보, 이러닝(LMS) 과제, 도서관 이용을 위해 최초 1회 포털 계정 연동이 필요합니다. 입력하신 정보는 기기 보안 영역(KeyStore)에만 안전하게 보관됩니다.";
+
     return (
       <div className="w-full bg-white rounded-2xl border border-rose-100 shadow-sm p-5 hover:shadow-md transition-shadow">
         <div className="flex items-start gap-3">
@@ -757,7 +830,7 @@ export const ComponentCard: React.FC<Props> = ({
               포털 계정 연동이 필요해요
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              학적 정보, 이러닝(LMS) 과제, 도서관 이용을 위해 최초 1회 포털 계정 연동이 필요합니다. 입력하신 정보는 기기 보안 영역(KeyStore)에만 안전하게 보관됩니다.
+              {storageNotice}
             </p>
           </div>
         </div>
@@ -766,7 +839,7 @@ export const ComponentCard: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleOpenModalOrPage}
-            className="w-full py-2.5 px-4 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+            className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
           >
             <KeyRound className="w-4 h-4" />
             <span>포털 계정 연동하기</span>
@@ -790,6 +863,7 @@ export const ComponentCard: React.FC<Props> = ({
   // 6. 연동된 계정의 일시적 학적 조회 실패 안내 카드 (ACADEMIC_FETCH_FAILED)
   if (type === "ACADEMIC_FETCH_FAILED") {
     const detail = cardData.message || "포털 또는 학교 ERP 응답을 확인하지 못했습니다.";
+    const isExt = !isMobileAppEnvironment(cardData.clientContext) && isExtensionAgentEnvironment();
     return (
       <div className="w-full bg-white rounded-2xl border border-amber-200 shadow-sm p-5 hover:shadow-md transition-shadow">
         <div className="flex items-start gap-3">
@@ -798,13 +872,39 @@ export const ComponentCard: React.FC<Props> = ({
           </div>
           <div className="flex-1">
             <div className="font-bold text-slate-800 text-sm md:text-base mb-1">
-              연동된 포털에서 학적 정보를 가져오지 못했어요
+              포털에서 학적 정보를 가져오지 못했어요
             </div>
             <p className="text-xs text-slate-600 leading-relaxed mb-1">
-              계정 연동은 정상 유지되어 있습니다. 잠시 후 같은 질문을 다시 보내주세요. 계속되면 포털 로그인 상태 또는 학교 ERP 시스템을 확인해 주세요.
+              포털 세션이 만료되었거나 학교 ERP 응답이 지연되고 있습니다. 다시 시도하거나 포털을 재연동해 주세요.
             </p>
             <p className="text-[11px] text-slate-400">{detail}</p>
           </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 pt-3 mt-3 border-t border-slate-100">
+          {onRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry(lastUserQuery)}
+              className="flex-1 py-2 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>다시 시도하기</span>
+            </button>
+          )}
+          {isExt && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+                if (res.success && onRetry) onRetry(lastUserQuery);
+              }}
+              className="flex-1 py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>포털 다시 연동하기</span>
+            </button>
+          )}
         </div>
       </div>
     );
