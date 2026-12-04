@@ -951,7 +951,7 @@ export function useAgentStream() {
                   );
                 }
 
-                // Safety timeout guard (8s) if device bridge doesn't respond
+                // Safety timeout guard (45s) if device bridge doesn't respond (ERP SSO budget is 35s)
                 if (pendingActionTimerRef.current) clearTimeout(pendingActionTimerRef.current);
                 pendingActionTimerRef.current = setTimeout(() => {
                   if (hasPendingActionRef.current) {
@@ -969,7 +969,7 @@ export function useAgentStream() {
                       })
                     );
                   }
-                }, 8000);
+                }, 45000);
               } else if (event.event_type === "DONE") {
                 if (!hasPendingActionRef.current) {
                   setIsLoading(false);
