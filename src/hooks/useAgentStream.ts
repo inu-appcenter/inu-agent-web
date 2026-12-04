@@ -80,6 +80,7 @@ export function useAgentStream() {
   const lastAssistantMsgIdRef = useRef<string>("");
   const lastPendingInstructionRef = useRef<ClientActionInstruction | null>(null);
   const authRetryAttemptedRef = useRef<boolean>(false);
+  const processedActionIdsRef = useRef<Set<string>>(new Set());
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
   useEffect(() => {
@@ -265,6 +266,11 @@ export function useAgentStream() {
         const targetMsgId = lastAssistantMsgIdRef.current;
         const targetRoomId = currentRoomIdRef.current;
 
+        if (processedActionIdsRef.current.has(actionResult.action_id)) {
+          return;
+        }
+        processedActionIdsRef.current.add(actionResult.action_id);
+
         // 0. 미인증(AUTH_REQUIRED / NO_CREDENTIALS) 시 확장 전용 로그인 창을 띄우고 1회 자동 재시도
         if (
           !actionResult.success &&
@@ -293,6 +299,21 @@ export function useAgentStream() {
             };
           }
         }
+
+        // 대기 안내 문구/임시 카드를 비우고 콜백 결과로 대체
+        setRooms((prev) =>
+          prev.map((r) => {
+            if (r.id !== targetRoomId) return r;
+            return {
+              ...r,
+              messages: r.messages.map((msg) =>
+                msg.id === targetMsgId
+                  ? { ...msg, content: "", cards: [], isStreaming: true }
+                  : msg
+              ),
+            };
+          })
+        );
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         try {
@@ -491,6 +512,10 @@ export function useAgentStream() {
     const handleMessageEvent = (event: MessageEvent) => {
       try {
         const payload = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        // 크롬 확장 브릿지 응답(direction: "ext-to-web")은 agentWebBridge.sendAction() Promise에서 단일 처리합니다.
+        if (payload?.direction === "ext-to-web") {
+          return;
+        }
         if (payload?.type === "HOST_COMMAND") {
           if (payload.action === "TRIGGER_OPEN") {
             createNewRoom();
