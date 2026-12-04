@@ -16,8 +16,16 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { handleAppNavigation, isMobileAppEnvironment } from "../../utils/navigation";
+import {
+  handleAppNavigation,
+  isExtensionAgentEnvironment,
+  isMobileAppEnvironment,
+} from "../../utils/navigation";
+import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { openIntipAppOrStore } from "../../utils/appLauncher";
+import { openIntipPopupSso } from "../../utils/ssoBridge";
+
+const cardWebBridge = createWebBridgeClient();
 
 interface Props {
   data: ComponentCardData;
@@ -598,11 +606,60 @@ export const ComponentCard: React.FC<Props> = ({
     );
   }
 
+  // 5-1. INTIP 서비스 로그인 필요 카드 (AUTH_REQUIRED)
+  if (type === "AUTH_REQUIRED") {
+    const isApp = isMobileAppEnvironment(cardData.clientContext);
+    const isIframe =
+      typeof window !== "undefined" && window.parent && window.parent !== window;
+
+    const handleLoginClick = async () => {
+      if (!isApp && !isIframe) {
+        const token = await openIntipPopupSso();
+        if (token && onRetry) {
+          onRetry(lastUserQuery);
+        }
+        return;
+      }
+      handleAppNavigation(data.link?.route || "/login");
+    };
+
+    return (
+      <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div className="font-bold text-slate-900 text-base mb-1">
+          {data.title || "로그인이 필요한 서비스예요"}
+        </div>
+        <p className="text-xs text-slate-500 leading-relaxed mb-4">
+          {cardData.message ||
+            "맞춤 알림, 빈자리 감시 등 개인화 기능을 이용하려면 INTIP 계정 로그인이 필요합니다."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleLoginClick()}
+          className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+        >
+          {data.link?.label || "INTIP 로그인하기"}
+        </button>
+      </div>
+    );
+  }
+
   // 5. 포털 계정 연동 안내 카드 (PORTAL_AUTH_REQUIRED / LMS_AUTH_REQUIRED 공통)
   if (type === "PORTAL_AUTH_REQUIRED" || type === "LMS_AUTH_REQUIRED") {
     const isApp = isMobileAppEnvironment(cardData.clientContext);
+    const isExtension = isExtensionAgentEnvironment();
+
+    const handleOpenExtensionAuth = async () => {
+      const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+      if (res.success && onRetry) {
+        onRetry(lastUserQuery);
+      }
+    };
 
     const handleOpenModalOrPage = () => {
+      if (!isApp && isExtension) {
+        void handleOpenExtensionAuth();
+        return;
+      }
       // 1) 모바일 네이티브 브릿지 (앱 직송)
       if ((window as any).ReactNativeWebView) {
         (window as any).ReactNativeWebView.postMessage(
@@ -631,8 +688,8 @@ export const ComponentCard: React.FC<Props> = ({
       window.dispatchEvent(new CustomEvent("openPortalAccountModal"));
     };
 
-    // 5-A. 모바일 앱 환경이 아닌 경우 (Non-App / Web Browser)
-    if (!isApp) {
+    // 5-A. 모바일 앱·PC 확장 둘 다 없는 일반 웹 브라우저 환경
+    if (!isApp && !isExtension) {
       return (
         <div className="w-full bg-white rounded-2xl border border-blue-100 shadow-sm p-5 hover:shadow-md transition-shadow">
           <div className="flex flex-col items-center text-center pb-3 border-b border-slate-100">
@@ -640,10 +697,10 @@ export const ComponentCard: React.FC<Props> = ({
               <Smartphone className="w-6 h-6 stroke-[2]" />
             </div>
             <div className="font-bold text-slate-800 text-base md:text-lg mb-1">
-              INTIP 모바일 앱 전용 기능이에요
+              로컬 연동 환경이 필요해요
             </div>
             <p className="text-xs text-slate-500 leading-relaxed max-w-md">
-              포털 계정 연동은 기기 보안 저장소(KeyStore)를 이용하므로 INTIP 모바일 앱 환경에서만 등록하고 이용할 수 있어요.
+              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 PC 크롬 확장(인천대 서비스 연동 도우미) 또는 모바일 앱에서만 실행됩니다.
             </p>
           </div>
 

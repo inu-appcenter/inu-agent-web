@@ -1,5 +1,11 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
+  createWebBridgeClient,
+  isExtensionAgentEnvironment,
+  isLocalActionRunnerAvailable,
+  isMobileAppEnvironment,
+} from "@inu-appcenter/inu-action-core/web";
+import {
   ChatMessage,
   ChatRoom,
   GenerativeCard,
@@ -7,6 +13,10 @@ import {
   ClientActionResult,
   AIState,
 } from "../types/agent";
+
+const agentWebBridge = createWebBridgeClient({
+  nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
+});
 
 const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
 const STORAGE_KEY = "intip_agent_rooms_v1";
@@ -68,6 +78,8 @@ export function useAgentStream() {
   const currentRoomIdRef = useRef(currentRoomId);
   const lastUserMessageRef = useRef<string>("");
   const lastAssistantMsgIdRef = useRef<string>("");
+  const lastPendingInstructionRef = useRef<ClientActionInstruction | null>(null);
+  const authRetryAttemptedRef = useRef<boolean>(false);
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
   useEffect(() => {
@@ -210,13 +222,19 @@ export function useAgentStream() {
         }
 
         // Parent window (inu-portal-web) updating token
-        if (rawPayload.type === "INTIP_TOKEN_UPDATED" && (rawPayload.token || rawPayload.accessToken)) {
+        if (
+          (rawPayload.type === "INTIP_TOKEN_UPDATED" ||
+            rawPayload.type === "INTIP_SSO_TOKEN") &&
+          (rawPayload.token || rawPayload.accessToken)
+        ) {
           const freshToken = rawPayload.token || rawPayload.accessToken;
-          console.log("[INU-Agent-Web] Received token update from parent:", freshToken);
-          if (clientContextRef.current) {
-            clientContextRef.current.accessToken = freshToken;
-            clientContextRef.current.auth = freshToken;
+          console.log("[INU-Agent-Web] Received token update:", Boolean(freshToken));
+          if (!clientContextRef.current) {
+            clientContextRef.current = {};
           }
+          clientContextRef.current.accessToken = freshToken;
+          clientContextRef.current.auth = freshToken;
+          setClientContext({ ...clientContextRef.current });
           return;
         }
 
@@ -246,6 +264,35 @@ export function useAgentStream() {
 
         const targetMsgId = lastAssistantMsgIdRef.current;
         const targetRoomId = currentRoomIdRef.current;
+
+        // 0. 미인증(AUTH_REQUIRED / NO_CREDENTIALS) 시 확장 전용 로그인 창을 띄우고 1회 자동 재시도
+        if (
+          !actionResult.success &&
+          (actionResult.error_code === "AUTH_REQUIRED" ||
+            actionResult.error_code === "NO_CREDENTIALS") &&
+          !authRetryAttemptedRef.current &&
+          lastPendingInstructionRef.current &&
+          !isMobileAppEnvironment() &&
+          isExtensionAgentEnvironment()
+        ) {
+          authRetryAttemptedRef.current = true;
+          const pendingInstruction = lastPendingInstructionRef.current;
+          const authRes = await agentWebBridge.sendAction("openPortalAuthModal", null, 180000);
+          if (authRes.success) {
+            const retryRes = await agentWebBridge.sendAction(
+              "executeAgentAction",
+              { instruction: pendingInstruction },
+              45000,
+            );
+            actionResult = {
+              action_id: pendingInstruction.action_id,
+              success: retryRes.success,
+              data: retryRes.data,
+              error_code: retryRes.errorCode,
+              error_message: retryRes.errorMessage,
+            };
+          }
+        }
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         try {
@@ -569,7 +616,18 @@ export function useAgentStream() {
 
       lastUserMessageRef.current = text;
       lastAssistantMsgIdRef.current = assistantMsgId;
+      lastPendingInstructionRef.current = null;
+      authRetryAttemptedRef.current = false;
       hasPendingActionRef.current = false;
+
+      const resolvedClientContext = {
+        ...(clientContextRef.current || {}),
+        isApp: Boolean(clientContextRef.current?.isApp ?? isMobileAppEnvironment()),
+        hasExtension: isExtensionAgentEnvironment(),
+        hasActionRunner:
+          Boolean(clientContextRef.current?.hasActionRunner) ||
+          isLocalActionRunnerAvailable(),
+      };
 
       try {
         const response = await fetch(`${CORE_URL}/api/v1/chat/stream`, {
@@ -579,7 +637,7 @@ export function useAgentStream() {
             message: text,
             session_id: currentRoomId,
             client: clientTenant,
-            client_context: clientContextRef.current || undefined,
+            client_context: resolvedClientContext,
             history: currentRoom.messages.slice(-6).map((m) => ({
               role: m.role,
               content: m.content,
@@ -759,6 +817,7 @@ export function useAgentStream() {
                 const action: ClientActionInstruction = event.action;
                 console.log("[INU-Agent-Web] Action required:", action);
                 hasPendingActionRef.current = true;
+                lastPendingInstructionRef.current = action;
 
                 // Indicate ongoing secure on-device fetch in tool status and timeline
                 const actionStatus = {
@@ -808,7 +867,7 @@ export function useAgentStream() {
                     })
                   );
                 } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-                  // Forward to parent window (inu-portal-web) if embedded in iframe
+                  // Forward to parent window (inu-portal-web / UNIDorm-web) if embedded in iframe
                   window.parent.postMessage(
                     {
                       type: "EXECUTE_AGENT_ACTION",
@@ -818,6 +877,24 @@ export function useAgentStream() {
                     },
                     "*"
                   );
+                } else if (isExtensionAgentEnvironment()) {
+                  // Standalone PC browser with Chrome Extension ("인천대 서비스 연동 도우미")
+                  void agentWebBridge
+                    .sendAction("executeAgentAction", { instruction: action }, 45000)
+                    .then((extRes) => {
+                      window.dispatchEvent(
+                        new CustomEvent("intipAgentResult", {
+                          detail: {
+                            type: "executeAgentActionResult",
+                            requestId: action.action_id,
+                            success: extRes.success,
+                            data: extRes.data,
+                            errorCode: extRes.errorCode,
+                            errorMessage: extRes.errorMessage,
+                          },
+                        })
+                      );
+                    });
                 } else {
                   // Fallback card for standalone web browser without device bridge
                   const domainLabel =
@@ -836,17 +913,17 @@ export function useAgentStream() {
 
                   const detailText =
                     action.auth_domain === "LMS"
-                      ? "개인정보 보호(Zero-Knowledge)를 위해 이러닝 과제와 강의 진도는 INTIP 앱 또는 계정 연동을 통해 실시간으로 확인됩니다."
+                      ? "개인정보 보호를 위해 이러닝 과제와 강의 진도는 인천대 서비스 연동 도우미(크롬 확장) 또는 모바일 앱에서 확인됩니다."
                       : action.auth_domain === "LIBRARY"
-                      ? "개인정보 보호(Zero-Knowledge)를 위해 도서관 대출 현황 및 연체 정보는 INTIP 앱 연동을 통해 안전하게 확인됩니다."
-                      : "개인정보 보호(Zero-Knowledge)를 위해 개인 학적 및 성적 정보는 INTIP 앱 연동을 통해 확인됩니다.";
+                      ? "개인정보 보호를 위해 도서관 대출 현황 및 연체 정보는 인천대 서비스 연동 도우미(크롬 확장) 또는 모바일 앱에서 확인됩니다."
+                      : "개인정보 보호를 위해 개인 학적 및 성적 정보는 인천대 서비스 연동 도우미(크롬 확장) 또는 모바일 앱에서 확인됩니다.";
 
                   const fallbackCard: GenerativeCard = {
                     card_type: "METRIC_CARD",
                     title: `${domainLabel} 계정 연동 안내`,
                     main_metric: {
                       label: metricLabel,
-                      value: "INTIP 앱에서 사용할 수 있어요.",
+                      value: "인천대 서비스 연동 도우미(크롬 확장) 또는 앱에서 이용할 수 있어요.",
                     },
                     sub_details: [
                       {

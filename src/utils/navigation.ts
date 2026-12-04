@@ -2,8 +2,14 @@
  * Handles navigation inside INTIP Web (iframe parent) or React Native WebView.
  */
 
+import {
+  isExtensionAgentEnvironment,
+  isLocalActionRunnerAvailable,
+} from "@inu-appcenter/inu-action-core/web";
+
 /**
  * 모바일 앱(React Native) 웹뷰 환경 또는 앱 컨텍스트 여부 확인
+ * (PC 크롬 확장 환경은 모바일 앱이 아니므로 false를 유지해 딥링크 오호출을 방지합니다)
  */
 export function isMobileAppEnvironment(clientContext?: Record<string, any>): boolean {
   if (typeof window === "undefined") return false;
@@ -12,6 +18,8 @@ export function isMobileAppEnvironment(clientContext?: Record<string, any>): boo
   if (new URLSearchParams(window.location.search).get("isApp") === "true") return true;
   return false;
 }
+
+export { isExtensionAgentEnvironment, isLocalActionRunnerAvailable };
 
 export function handleAppNavigation(url?: string) {
   if (!url) return;
