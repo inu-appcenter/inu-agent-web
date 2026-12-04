@@ -28,6 +28,89 @@ const generateUUID = (): string => {
   return "room-" + Date.now() + "-" + Math.random().toString(36).substring(2, 9);
 };
 
+const PHOTO_COLUMN_NAMES = new Set(["phtFile1", "phtFile2", "photo", "phtImg"]);
+const BASE64_LIKE_REGEX = /^[A-Za-z0-9+/=]+$/;
+
+function stripHeavyBinaryFromSsvString(ssv: string): string {
+  if (!ssv || (!ssv.includes("SSV:") && !ssv.includes("Dataset:"))) {
+    return ssv;
+  }
+  const RS = String.fromCharCode(30);
+  const US = String.fromCharCode(31);
+  const records = ssv.split(RS);
+  let columnNames: string[] | null = null;
+  let hasRowType = false;
+  let inDataset = false;
+
+  const cleanedRecords = records.map((record) => {
+    if (!record) return record;
+    if (record.startsWith("Dataset:")) {
+      inDataset = true;
+      columnNames = null;
+      hasRowType = false;
+      return record;
+    }
+    if (
+      !inDataset ||
+      record.startsWith("ErrorCode") ||
+      record.startsWith("ErrorMsg") ||
+      record.startsWith("_Const_") ||
+      record.startsWith("ConstColumnInfo")
+    ) {
+      return record;
+    }
+
+    const tokens = record.split(US);
+    if (columnNames === null) {
+      const parsedCols = tokens.filter(Boolean).map((p) => p.split(":")[0]);
+      if (parsedCols.length > 0) {
+        hasRowType = parsedCols[0] === "_RowType_";
+        columnNames = hasRowType ? parsedCols.slice(1) : parsedCols;
+      }
+      return record;
+    }
+
+    const startIdx = hasRowType || tokens.length === columnNames.length + 1 ? 1 : 0;
+    let modified = false;
+    const nextTokens = tokens.map((val, idx) => {
+      const colIdx = idx - startIdx;
+      const colName = colIdx >= 0 && colIdx < columnNames!.length ? columnNames![colIdx] : "";
+      const isPhotoCol = PHOTO_COLUMN_NAMES.has(colName);
+      const isLongBinary = val.length > 1500 && BASE64_LIKE_REGEX.test(val);
+      if ((isPhotoCol && val.length > 0) || isLongBinary) {
+        modified = true;
+        return "";
+      }
+      return val;
+    });
+    return modified ? nextTokens.join(US) : record;
+  });
+
+  return cleanedRecords.join(RS);
+}
+
+function sanitizeActionCallbackData(data: unknown): unknown {
+  if (typeof data === "string") {
+    return stripHeavyBinaryFromSsvString(data);
+  }
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>;
+    let cloned: Record<string, unknown> | null = null;
+    for (const key of ["ssv", "rawSsv", "timetableSsv"]) {
+      const val = obj[key];
+      if (typeof val === "string") {
+        const cleaned = stripHeavyBinaryFromSsvString(val);
+        if (cleaned !== val) {
+          if (!cloned) cloned = { ...obj };
+          cloned[key] = cleaned;
+        }
+      }
+    }
+    return cloned || data;
+  }
+  return data;
+}
+
 export function useAgentStream() {
   const [rooms, setRooms] = useState<ChatRoom[]>(() => {
     let initialRooms: ChatRoom[] = [];
@@ -301,6 +384,9 @@ export function useAgentStream() {
         }
 
         // 대기 안내 문구/임시 카드를 비우고 콜백 결과로 대체
+        const isPendingActionStatus = (id?: string) =>
+          Boolean(id && (id === "p2p_action_waiting" || id.startsWith("action_")));
+
         setRooms((prev) =>
           prev.map((r) => {
             if (r.id !== targetRoomId) return r;
@@ -308,12 +394,21 @@ export function useAgentStream() {
               ...r,
               messages: r.messages.map((msg) =>
                 msg.id === targetMsgId
-                  ? { ...msg, content: "", cards: [], isStreaming: true }
+                  ? {
+                      ...msg,
+                      content: "",
+                      cards: [],
+                      isStreaming: true,
+                      toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
+                      timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
+                    }
                   : msg
               ),
             };
           })
         );
+
+        const sanitizedCallbackData = sanitizeActionCallbackData(actionResult.data);
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         try {
@@ -327,7 +422,7 @@ export function useAgentStream() {
               action_id: actionResult.action_id,
               session_id: targetRoomId,
               success: actionResult.success,
-              data: actionResult.data,
+              data: sanitizedCallbackData,
               error_code: actionResult.error_code,
               error_message: actionResult.error_message,
               original_message: lastUserMessageRef.current,
@@ -452,7 +547,14 @@ export function useAgentStream() {
                       return {
                         ...r,
                         messages: r.messages.map((msg) =>
-                          msg.id === targetMsgId ? { ...msg, isStreaming: false } : msg
+                          msg.id === targetMsgId
+                            ? {
+                                ...msg,
+                                isStreaming: false,
+                                toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
+                                timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
+                              }
+                            : msg
                         ),
                       };
                     })

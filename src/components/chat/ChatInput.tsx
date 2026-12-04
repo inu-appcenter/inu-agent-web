@@ -78,7 +78,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.tagName === "TEXTAREA" || target.tagName === "BUTTON" || target.tagName === "IMG") {
+    if (target.closest("textarea, button, a, input, [role='button']")) {
       return;
     }
     dragStartYRef.current = e.clientY;
@@ -184,9 +184,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             }`}
           >
             {isLoading ? (
-              <Square size={15} fill="currentColor" />
+              <Square size={15} fill="currentColor" className="pointer-events-none" />
             ) : (
-              <ArrowRight size={19} strokeWidth={2.5} />
+              <ArrowRight size={19} strokeWidth={2.5} className="pointer-events-none" />
             )}
           </button>
         </form>

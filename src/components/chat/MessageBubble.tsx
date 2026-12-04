@@ -22,7 +22,7 @@ import {
 import { ChatMessage } from "../../types/agent";
 import { CardRenderer } from "../cards/CardRenderer";
 import LoadingAnimation from "../../assets/횃불이ai로딩애니메이션.gif";
-import { handleAppNavigation } from "../../utils/navigation";
+import { handleAppNavigation, resolveWebHref } from "../../utils/navigation";
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -291,6 +291,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       .filter(Boolean);
   }
 
+  const hasAcademicInfoCard = message.cards?.some(
+    (c) => "type" in c && c.type === "ACADEMIC_INFO"
+  );
+  const hasPortalAuthCard = message.cards?.some(
+    (c) => "type" in c && c.type === "PORTAL_AUTH_REQUIRED"
+  );
+  if (hasAcademicInfoCard && !hasPortalAuthCard) {
+    chips = chips.filter(
+      (c) => !c.includes("포털 계정 연동") && !c.includes("포털 연동")
+    );
+  }
+
   const handleCopy = () => {
     navigator.clipboard.writeText(cleanContent);
     setCopied(true);
@@ -514,7 +526,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       return (
                         <a
                           {...props}
-                          href={href}
+                          href={resolveWebHref(href)}
                           onClick={(e) => {
                             e.preventDefault();
                             handleAppNavigation(href);

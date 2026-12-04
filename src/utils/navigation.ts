@@ -21,6 +21,28 @@ export function isMobileAppEnvironment(clientContext?: Record<string, any>): boo
 
 export { isExtensionAgentEnvironment, isLocalActionRunnerAvailable };
 
+export function resolveWebHref(url?: string): string {
+  if (!url) return "";
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("tel:") ||
+    url.startsWith("mailto:")
+  ) {
+    return url;
+  }
+  if (typeof window !== "undefined") {
+    const inIframe = window.parent && window.parent !== window;
+    const inWebView = Boolean((window as any).ReactNativeWebView);
+    if (inIframe || inWebView) {
+      return url;
+    }
+  }
+  const portalBase = (import.meta.env.VITE_PORTAL_WEB_URL || "https://intip.inuappcenter.kr").replace(/\/$/, "");
+  const targetPath = url.startsWith("/") ? url : `/${url}`;
+  return `${portalBase}${targetPath}`;
+}
+
 export function handleAppNavigation(url?: string) {
   if (!url) return;
 
