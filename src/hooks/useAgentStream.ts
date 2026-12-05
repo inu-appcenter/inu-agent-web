@@ -294,6 +294,145 @@ export function useAgentStream() {
     );
   }, [currentRoomId]);
 
+  /**
+   * 서버가 발행한 ClientActionInstruction(ERP, LMS, 도서관, BROWSER_SNAPSHOT 등)을
+   * 단말기 브릿지(RN WebView / iframe parent / Chrome Extension)로 전달합니다.
+   * 브릿지가 없는 일반 웹 환경이면 false를 반환해 호출부가 안내 카드를 표시하도록 합니다.
+   */
+  const dispatchClientAction = useCallback(
+    (
+      action: ClientActionInstruction,
+      originalMessage: string,
+      targetRoomId: string,
+      targetMsgId: string,
+    ): boolean => {
+      const hasNative = Boolean((window as any).ReactNativeWebView);
+      const hasIframeParent =
+        typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+      const hasExtension = isExtensionAgentEnvironment();
+
+      if (!hasNative && !hasIframeParent && !hasExtension) {
+        return false;
+      }
+
+      hasPendingActionRef.current = true;
+      lastPendingInstructionRef.current = action;
+      actionMetaMapRef.current.set(action.action_id, {
+        originalMessage,
+        roomId: targetRoomId,
+        msgId: targetMsgId,
+      });
+
+      const isBrowse =
+        action.protocol === "BROWSER_SNAPSHOT" || action.action_type === "BROWSE";
+      const statusTitle = isBrowse
+        ? action.auth_domain === "STARINU"
+          ? "STARinU 페이지를 백그라운드에서 탐색 중입니다..."
+          : "인천대학교 페이지를 백그라운드에서 탐색 중입니다..."
+        : "기기 보안 영역에서 안전하게 학교 시스템 데이터를 확인 중입니다...";
+
+      const actionStatus = {
+        id: `action_${action.action_id}`,
+        category: action.auth_domain || "PORTAL",
+        title: statusTitle,
+        state: "running" as const,
+      };
+
+      setRooms((prev) =>
+        prev.map((r) => {
+          if (r.id !== targetRoomId) return r;
+          return {
+            ...r,
+            messages: r.messages.map((msg) => {
+              if (msg.id !== targetMsgId) return msg;
+              const currentTools = msg.toolStatuses || [];
+              const currentTimeline = msg.timeline || [];
+              return {
+                ...msg,
+                toolStatuses: [...currentTools, actionStatus],
+                timeline: [
+                  ...currentTimeline,
+                  {
+                    id: actionStatus.id,
+                    type: "tool" as const,
+                    text: actionStatus.title,
+                    category: actionStatus.category,
+                    state: "running",
+                    timestamp: Date.now(),
+                  },
+                ],
+              };
+            }),
+          };
+        }),
+      );
+
+      if (hasNative) {
+        (window as any).ReactNativeWebView.postMessage(
+          JSON.stringify({
+            type: "executeAgentAction",
+            payload: { instruction: action },
+            requestId: action.action_id,
+            sessionId: targetRoomId,
+          }),
+        );
+      } else if (hasIframeParent) {
+        window.parent.postMessage(
+          {
+            type: "EXECUTE_AGENT_ACTION",
+            instruction: action,
+            requestId: action.action_id,
+            sessionId: targetRoomId,
+          },
+          "*",
+        );
+      } else if (hasExtension) {
+        const needsConfirm =
+          action.action_type === "MUTATION" ||
+          action.requires_confirmation === true;
+        if (needsConfirm) {
+          const label = action.ui_label || "학교 시스템 변경 작업을 실행";
+          const confirmed = window.confirm(
+            `${label}하시겠습니까?\n확인을 누르면 브라우저 세션으로 즉시 실행됩니다.`,
+          );
+          if (!confirmed) {
+            window.dispatchEvent(
+              new CustomEvent("intipAgentResult", {
+                detail: {
+                  type: "executeAgentActionResult",
+                  requestId: action.action_id,
+                  success: false,
+                  errorCode: "USER_CANCELLED",
+                  errorMessage: "사용자가 작업 실행을 취소했습니다.",
+                },
+              }),
+            );
+            return true;
+          }
+        }
+        void agentWebBridge
+          .sendAction("executeAgentAction", { instruction: action }, 45000)
+          .then((extRes) => {
+            window.dispatchEvent(
+              new CustomEvent("intipAgentResult", {
+                detail: {
+                  type: "executeAgentActionResult",
+                  requestId: action.action_id,
+                  success: extRes.success,
+                  data: extRes.data,
+                  errorCode: extRes.errorCode,
+                  errorMessage: extRes.errorMessage,
+                },
+              }),
+            );
+          });
+      }
+
+      return true;
+    },
+    [],
+  );
+
   // Listen for Native Mobile App (Action Runner) bridge responses and parent iframe messages
   useEffect(() => {
     const handleActionResult = async (rawPayload: any) => {
@@ -477,6 +616,7 @@ export function useAgentStream() {
         );
 
         const sanitizedCallbackData = sanitizeActionCallbackData(actionResult.data);
+        let dispatchedChainedAction = false;
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         try {
@@ -592,6 +732,51 @@ export function useAgentStream() {
                       };
                     })
                   );
+                } else if (event.event_type === "THINKING" && event.thinking) {
+                  setRooms((prev) =>
+                    prev.map((r) => {
+                      if (r.id !== targetRoomId) return r;
+                      return {
+                        ...r,
+                        messages: r.messages.map((msg) => {
+                          if (msg.id !== targetMsgId) return msg;
+                          const prevTimeline = msg.timeline || [];
+                          const lastItem = prevTimeline[prevTimeline.length - 1];
+                          const updatedTimeline =
+                            lastItem && lastItem.type === "thinking"
+                              ? [
+                                  ...prevTimeline.slice(0, -1),
+                                  { ...lastItem, text: lastItem.text + event.thinking },
+                                ]
+                              : [
+                                  ...prevTimeline,
+                                  {
+                                    id: `think_cb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                    type: "thinking" as const,
+                                    text: event.thinking,
+                                    timestamp: Date.now(),
+                                  },
+                                ];
+                          return {
+                            ...msg,
+                            thinking: (msg.thinking || "") + event.thinking,
+                            timeline: updatedTimeline,
+                          };
+                        }),
+                      };
+                    }),
+                  );
+                } else if (event.event_type === "ACTION_REQUIRED" && event.action) {
+                  const chainedAction: ClientActionInstruction = event.action;
+                  const dispatched = dispatchClientAction(
+                    chainedAction,
+                    resolvedOriginalMessage,
+                    targetRoomId,
+                    targetMsgId,
+                  );
+                  if (dispatched) {
+                    dispatchedChainedAction = true;
+                  }
                 } else if (event.event_type === "TOKEN" && event.content) {
                   setRooms((prev) =>
                     prev.map((r) => {
@@ -608,8 +793,10 @@ export function useAgentStream() {
                   );
                 } else if (event.event_type === "DONE") {
                   actionMetaMapRef.current.delete(actionResult.action_id);
-                  hasPendingActionRef.current = false;
-                  setIsLoading(false);
+                  if (!dispatchedChainedAction) {
+                    hasPendingActionRef.current = false;
+                    setIsLoading(false);
+                  }
                   setRooms((prev) =>
                     prev.map((r) => {
                       if (r.id !== targetRoomId) return r;
@@ -619,7 +806,7 @@ export function useAgentStream() {
                           msg.id === targetMsgId
                             ? {
                                 ...msg,
-                                isStreaming: false,
+                                isStreaming: dispatchedChainedAction ? msg.isStreaming : false,
                                 toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
                                 timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
                               }
@@ -665,8 +852,10 @@ export function useAgentStream() {
             console.warn("[INU-Agent-Web] Fallback report error:", fbErr);
           }
         } finally {
-          hasPendingActionRef.current = false;
-          setIsLoading(false);
+          if (!dispatchedChainedAction) {
+            hasPendingActionRef.current = false;
+            setIsLoading(false);
+          }
         }
       } catch (err) {
         console.warn("[INU-Agent-Web] Error handling native action result:", err);
@@ -1012,115 +1201,13 @@ export function useAgentStream() {
               } else if (event.event_type === "ACTION_REQUIRED" && event.action) {
                 const action: ClientActionInstruction = event.action;
                 console.log("[INU-Agent-Web] Action required:", action);
-                hasPendingActionRef.current = true;
-                lastPendingInstructionRef.current = action;
-                actionMetaMapRef.current.set(action.action_id, {
-                  originalMessage: text,
-                  roomId: currentRoomId,
-                  msgId: assistantMsgId,
-                });
-
-                // Indicate ongoing secure on-device fetch in tool status and timeline
-                const actionStatus = {
-                  id: `action_${action.action_id}`,
-                  category: action.auth_domain || "PORTAL",
-                  title: "기기 보안 영역에서 안전하게 학교 시스템 데이터를 확인 중입니다...",
-                  state: "running" as const,
-                };
-
-                setRooms((prev) =>
-                  prev.map((r) => {
-                    if (r.id !== currentRoomId) return r;
-                    return {
-                      ...r,
-                      messages: r.messages.map((msg) => {
-                        if (msg.id !== assistantMsgId) return msg;
-                        const currentTools = msg.toolStatuses || [];
-                        const currentTimeline = msg.timeline || [];
-                        return {
-                          ...msg,
-                          toolStatuses: [...currentTools, actionStatus],
-                          timeline: [
-                            ...currentTimeline,
-                            {
-                              id: actionStatus.id,
-                              type: "tool" as const,
-                              text: actionStatus.title,
-                              category: actionStatus.category,
-                              state: "running",
-                              timestamp: Date.now(),
-                            },
-                          ],
-                        };
-                      }),
-                    };
-                  })
+                const dispatched = dispatchClientAction(
+                  action,
+                  text,
+                  currentRoomId,
+                  assistantMsgId,
                 );
-
-                // Forward to React Native Mobile WebView if available
-                if ((window as any).ReactNativeWebView) {
-                  (window as any).ReactNativeWebView.postMessage(
-                    JSON.stringify({
-                      type: "executeAgentAction",
-                      payload: { instruction: action },
-                      requestId: action.action_id,
-                      sessionId: currentRoomId,
-                    })
-                  );
-                } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-                  // Forward to parent window (inu-portal-web / UNIDorm-web) if embedded in iframe
-                  window.parent.postMessage(
-                    {
-                      type: "EXECUTE_AGENT_ACTION",
-                      instruction: action,
-                      requestId: action.action_id,
-                      sessionId: currentRoomId,
-                    },
-                    "*"
-                  );
-                } else if (isExtensionAgentEnvironment()) {
-                  // Standalone PC browser with Chrome Extension ("인천대 서비스 연동 도우미")
-                  const needsConfirm =
-                    action.action_type === "MUTATION" ||
-                    action.requires_confirmation === true;
-                  if (needsConfirm) {
-                    const label =
-                      action.ui_label || "학교 시스템 변경 작업을 실행";
-                    const confirmed = window.confirm(
-                      `${label}하시겠습니까?\n확인을 누르면 브라우저 세션으로 즉시 실행됩니다.`,
-                    );
-                    if (!confirmed) {
-                      window.dispatchEvent(
-                        new CustomEvent("intipAgentResult", {
-                          detail: {
-                            type: "executeAgentActionResult",
-                            requestId: action.action_id,
-                            success: false,
-                            errorCode: "USER_CANCELLED",
-                            errorMessage: "사용자가 작업 실행을 취소했습니다.",
-                          },
-                        }),
-                      );
-                      continue;
-                    }
-                  }
-                  void agentWebBridge
-                    .sendAction("executeAgentAction", { instruction: action }, 45000)
-                    .then((extRes) => {
-                      window.dispatchEvent(
-                        new CustomEvent("intipAgentResult", {
-                          detail: {
-                            type: "executeAgentActionResult",
-                            requestId: action.action_id,
-                            success: extRes.success,
-                            data: extRes.data,
-                            errorCode: extRes.errorCode,
-                            errorMessage: extRes.errorMessage,
-                          },
-                        })
-                      );
-                    });
-                } else {
+                if (!dispatched) {
                   // Fallback card for standalone web browser without device bridge
                   const domainLabel =
                     action.auth_domain === "LMS"

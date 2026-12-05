@@ -79,11 +79,12 @@ export interface ClientActionRequest {
 export interface ClientActionInstruction {
   action_id: string;
   session_id?: string;
-  auth_domain: "LIBRARY" | "PORTAL" | "LMS" | "NONE";
-  protocol: "HTTP_REST" | "NEXACRO_SSV";
-  action_type?: "READ" | "MUTATION" | "DOWNLOAD";
+  auth_domain: "LIBRARY" | "PORTAL" | "LMS" | "DORM" | "STARINU" | "NONE";
+  protocol: "HTTP_REST" | "NEXACRO_SSV" | "BROWSER_SNAPSHOT";
+  action_type?: "READ" | "QUERY" | "MUTATION" | "DOWNLOAD" | "BROWSE";
   requires_confirmation?: boolean;
   ui_label?: string;
+  browse_goal?: string;
   request: ClientActionRequest;
   extraction_rules?: Record<string, any>;
 }
