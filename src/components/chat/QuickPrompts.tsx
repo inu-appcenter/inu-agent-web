@@ -444,7 +444,7 @@ export const QuickPrompts: React.FC<Props> = ({ onSelect }) => {
     );
   }
 
-  // 2. 메인 화면: "안녕하세요! 저는 챗불이 에이전트에요." 문구와 "자세히 알아보기" Fill 버튼만 표시
+  // 2. 메인 화면: "안녕하세요! 저는 챗불이 에이전트예요." 문구와 "자세히 알아보기" Fill 버튼만 표시
   if (viewState === "main") {
     return (
       <div className="w-full max-w-md mx-auto my-auto flex flex-col items-center justify-center text-center py-10 px-4 select-none animate-in fade-in duration-300">
@@ -458,8 +458,8 @@ export const QuickPrompts: React.FC<Props> = ({ onSelect }) => {
         </div>
 
         {/* 메인 인사말 */}
-        <h2 className="text-xl sm:text-2xl md:text-[26px] font-bold text-slate-800 tracking-tight text-center">
-          안녕하세요! 저는 챗불이 에이전트에요.
+        <h2 className="text-xl sm:text-2xl md:text-[26px] font-bold text-slate-800 tracking-tight text-center break-keep">
+          안녕하세요! 저는 챗불이 에이전트예요.
         </h2>
 
         {/* 자세히 알아보기 Fill 버튼 */}
