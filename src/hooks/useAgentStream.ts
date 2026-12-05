@@ -367,6 +367,30 @@ export function useAgentStream() {
         }),
       );
 
+      const needsConfirm =
+        action.action_type === "MUTATION" ||
+        action.requires_confirmation === true;
+      if (needsConfirm && !hasNative && (hasIframeParent || hasExtension)) {
+        const label = action.ui_label || "학교 시스템 변경 작업을 실행";
+        const confirmed = window.confirm(
+          `${label}하시겠습니까?\n확인을 누르면 연동된 세션으로 즉시 실행됩니다.`,
+        );
+        if (!confirmed) {
+          window.dispatchEvent(
+            new CustomEvent("intipAgentResult", {
+              detail: {
+                type: "executeAgentActionResult",
+                requestId: action.action_id,
+                success: false,
+                errorCode: "USER_CANCELLED",
+                errorMessage: "사용자가 작업 실행을 취소했습니다.",
+              },
+            }),
+          );
+          return true;
+        }
+      }
+
       if (hasNative) {
         (window as any).ReactNativeWebView.postMessage(
           JSON.stringify({
@@ -387,29 +411,6 @@ export function useAgentStream() {
           "*",
         );
       } else if (hasExtension) {
-        const needsConfirm =
-          action.action_type === "MUTATION" ||
-          action.requires_confirmation === true;
-        if (needsConfirm) {
-          const label = action.ui_label || "학교 시스템 변경 작업을 실행";
-          const confirmed = window.confirm(
-            `${label}하시겠습니까?\n확인을 누르면 브라우저 세션으로 즉시 실행됩니다.`,
-          );
-          if (!confirmed) {
-            window.dispatchEvent(
-              new CustomEvent("intipAgentResult", {
-                detail: {
-                  type: "executeAgentActionResult",
-                  requestId: action.action_id,
-                  success: false,
-                  errorCode: "USER_CANCELLED",
-                  errorMessage: "사용자가 작업 실행을 취소했습니다.",
-                },
-              }),
-            );
-            return true;
-          }
-        }
         void agentWebBridge
           .sendAction("executeAgentAction", { instruction: action }, 45000)
           .then((extRes) => {
@@ -525,6 +526,41 @@ export function useAgentStream() {
           return;
         }
 
+        const isEmbeddedMobileApp =
+          isMobileAppEnvironment() || Boolean(clientContextRef.current?.isApp);
+
+        if (!actionResult.success && actionResult.error_code === "AUTH_CANCELLED") {
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id !== targetRoomId
+                ? r
+                : {
+                    ...r,
+                    messages: r.messages.map((msg) =>
+                      msg.id === targetMsgId
+                        ? {
+                            ...msg,
+                            content:
+                              "포털 연동이 취소되었습니다. 아래 버튼을 눌러 언제든 다시 연동할 수 있어요.",
+                            cards: [
+                              {
+                                card_type: "COMPONENT_CARD",
+                                type: "PORTAL_AUTH_REQUIRED",
+                                title: "포털 계정 연동이 필요해요",
+                                data: {},
+                              } as GenerativeCard,
+                            ],
+                            isStreaming: false,
+                          }
+                        : msg
+                    ),
+                  }
+            )
+          );
+          setIsLoading(false);
+          return;
+        }
+
         // 0. 미인증(AUTH_REQUIRED / NO_CREDENTIALS) 시 확장 전용 로그인 창을 띄우고 1회 자동 재시도
         if (
           !actionResult.success &&
@@ -532,7 +568,7 @@ export function useAgentStream() {
             actionResult.error_code === "NO_CREDENTIALS") &&
           !authRetryAttemptedRef.current &&
           lastPendingInstructionRef.current &&
-          !isMobileAppEnvironment() &&
+          !isEmbeddedMobileApp &&
           isExtensionAgentEnvironment()
         ) {
           authRetryAttemptedRef.current = true;
@@ -1263,7 +1299,7 @@ export function useAgentStream() {
                   );
                 }
 
-                // Safety timeout guard (45s) if device bridge doesn't respond (ERP SSO budget is 35s)
+                // Safety timeout guard (50s) if device bridge doesn't respond (45s relay + 35s ERP SSO budget)
                 if (pendingActionTimerRef.current) clearTimeout(pendingActionTimerRef.current);
                 pendingActionTimerRef.current = setTimeout(() => {
                   if (hasPendingActionRef.current) {
@@ -1274,14 +1310,34 @@ export function useAgentStream() {
                         if (r.id !== currentRoomId) return r;
                         return {
                           ...r,
-                          messages: r.messages.map((msg) =>
-                            msg.id === assistantMsgId ? { ...msg, isStreaming: false } : msg
-                          ),
+                          messages: r.messages.map((msg) => {
+                            if (msg.id !== assistantMsgId) return msg;
+                            return {
+                              ...msg,
+                              content:
+                                "기기 연동 응답 시간이 초과되었습니다. 포털 연동 상태를 확인한 뒤 다시 시도해 주세요.",
+                              toolStatuses: (msg.toolStatuses || []).filter(
+                                (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_")
+                              ),
+                              timeline: (msg.timeline || []).filter(
+                                (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_")
+                              ),
+                              cards: [
+                                {
+                                  card_type: "COMPONENT_CARD",
+                                  type: "PORTAL_AUTH_REQUIRED",
+                                  title: "포털 계정 연동 확인",
+                                  data: {},
+                                } as GenerativeCard,
+                              ],
+                              isStreaming: false,
+                            };
+                          }),
                         };
                       })
                     );
                   }
-                }, 45000);
+                }, 50000);
               } else if (event.event_type === "DONE") {
                 if (!hasPendingActionRef.current) {
                   setIsLoading(false);
