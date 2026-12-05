@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
+import remarkCjkFriendly from "remark-cjk-friendly";
 import {
   Copy,
   Check,
@@ -411,7 +412,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             {cleanContent && (
               <div className="chat-markdown w-full">
                 <ReactMarkdown
-                  remarkPlugins={[remarkGfm, remarkBreaks]}
+                  remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkBreaks]}
                   components={{
                     p: ({ children }) => (
                       <p className="my-1.5 leading-relaxed text-[15px] text-slate-800">
