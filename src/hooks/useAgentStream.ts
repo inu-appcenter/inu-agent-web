@@ -164,6 +164,9 @@ export function useAgentStream() {
   const lastPendingInstructionRef = useRef<ClientActionInstruction | null>(null);
   const authRetryAttemptedRef = useRef<boolean>(false);
   const processedActionIdsRef = useRef<Set<string>>(new Set());
+  const actionMetaMapRef = useRef<
+    Map<string, { originalMessage: string; roomId: string; msgId: string }>
+  >(new Map());
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
   useEffect(() => {
@@ -346,8 +349,11 @@ export function useAgentStream() {
           pendingActionTimerRef.current = null;
         }
 
-        const targetMsgId = lastAssistantMsgIdRef.current;
-        const targetRoomId = currentRoomIdRef.current;
+        const actionMeta = actionMetaMapRef.current.get(actionResult.action_id);
+        const targetMsgId = actionMeta?.msgId || lastAssistantMsgIdRef.current;
+        const targetRoomId = actionMeta?.roomId || currentRoomIdRef.current;
+        const resolvedOriginalMessage =
+          actionMeta?.originalMessage ?? lastUserMessageRef.current;
 
         if (processedActionIdsRef.current.has(actionResult.action_id)) {
           return;
@@ -487,7 +493,7 @@ export function useAgentStream() {
               data: sanitizedCallbackData,
               error_code: actionResult.error_code,
               error_message: actionResult.error_message,
-              original_message: lastUserMessageRef.current,
+              original_message: resolvedOriginalMessage,
               client: clientTenant,
               client_context: clientContextRef.current || undefined,
             }),
@@ -601,6 +607,7 @@ export function useAgentStream() {
                     })
                   );
                 } else if (event.event_type === "DONE") {
+                  actionMetaMapRef.current.delete(actionResult.action_id);
                   hasPendingActionRef.current = false;
                   setIsLoading(false);
                   setRooms((prev) =>
@@ -1007,6 +1014,11 @@ export function useAgentStream() {
                 console.log("[INU-Agent-Web] Action required:", action);
                 hasPendingActionRef.current = true;
                 lastPendingInstructionRef.current = action;
+                actionMetaMapRef.current.set(action.action_id, {
+                  originalMessage: text,
+                  roomId: currentRoomId,
+                  msgId: assistantMsgId,
+                });
 
                 // Indicate ongoing secure on-device fetch in tool status and timeline
                 const actionStatus = {
