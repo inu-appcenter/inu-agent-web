@@ -187,7 +187,6 @@ export function useAgentStream() {
     return emptyRoom ? emptyRoom.id : (rooms[0]?.id || generateUUID());
   });
   const [isLoading, setIsLoading] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth > 768);
   const [clientTenant, setClientTenant] = useState<string>("INTIP");
   const [clientContext, setClientContext] = useState<Record<string, any> | null>(null);
   const [aiState, setAiStateState] = useState<AIState>(() => {
@@ -365,26 +364,39 @@ export function useAgentStream() {
       currentRoomIdRef.current = newId;
       return [newRoom, ...prev];
     });
-    if (window.innerWidth <= 768) setIsSidebarOpen(false);
   }, []);
 
   const deleteRoom = useCallback((id: string) => {
     setRooms((prev) => {
-      const filtered = prev.filter((r) => r.id !== id);
-      if (filtered.length === 0) {
-        const freshId = generateUUID();
-        return [{ id: freshId, title: "새로운 대화", createdAt: Date.now(), messages: [] }];
+      let next = prev.filter((r) => r.id !== id);
+      // 보고 있던 대화를 지우면 빈 대화(홈)로 이동한다. 다른 대화로 튀지 않게 하기 위해서다.
+      if (currentRoomIdRef.current === id || next.length === 0) {
+        let empty = next.find((r) => r.messages.length === 0);
+        if (!empty) {
+          empty = { id: generateUUID(), title: "새로운 대화", createdAt: Date.now(), messages: [] };
+          next = [empty, ...next];
+        }
+        if (currentRoomIdRef.current === id) {
+          setCurrentRoomId(empty.id);
+          currentRoomIdRef.current = empty.id;
+        }
       }
-      return filtered;
+      return next;
     });
-    setCurrentRoomId((prevId) => {
-      if (prevId === id) {
-        const remaining = rooms.filter((r) => r.id !== id);
-        return remaining[0]?.id || generateUUID();
-      }
-      return prevId;
+  }, []);
+
+  /** 삭제 직후 "실행 취소"로 대화를 원래 자리에 되돌린다. */
+  const restoreRoom = useCallback((room: ChatRoom, index: number, makeCurrent: boolean) => {
+    setRooms((prev) => {
+      if (prev.some((r) => r.id === room.id)) return prev;
+      const at = Math.min(Math.max(index, 0), prev.length);
+      return [...prev.slice(0, at), room, ...prev.slice(at)];
     });
-  }, [rooms]);
+    if (makeCurrent) {
+      setCurrentRoomId(room.id);
+      currentRoomIdRef.current = room.id;
+    }
+  }, []);
 
   const updateRoomTitle = useCallback((id: string, title: string) => {
     setRooms((prev) =>
@@ -1600,10 +1612,9 @@ export function useAgentStream() {
     currentRoomId,
     setCurrentRoomId,
     isLoading,
-    isSidebarOpen,
-    setIsSidebarOpen,
     createNewRoom,
     deleteRoom,
+    restoreRoom,
     updateRoomTitle,
     clearHistory,
     stopGeneration,

@@ -1,6 +1,8 @@
 import React from "react";
 import { StatusCardData } from "../../types/agent";
-import { Clock, CheckCircle2 } from "lucide-react";
+import { Clock } from "lucide-react";
+import { Button } from "../m3/Button";
+import { Badge, CardActions, CardBody, CardHeader, Meter, ResultCard } from "./CardParts";
 
 interface Props {
   data: StatusCardData;
@@ -8,45 +10,28 @@ interface Props {
 }
 
 export const StatusCard: React.FC<Props> = ({ data, onAction }) => {
+  const hasBody = Boolean(data.time_remaining) || typeof data.progress_percent === "number";
   return (
-    <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-        <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-          <Clock className="w-4 h-4 text-emerald-600" />
-          {data.title}
-        </div>
-        <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
-          {data.status}
-        </span>
-      </div>
-
-      {data.time_remaining && (
-        <div className="py-3 flex items-baseline justify-between">
-          <span className="text-xs text-slate-500">남은 시간</span>
-          <span className="text-xl font-bold text-slate-800 tracking-tight">
-            {data.time_remaining}
-          </span>
-        </div>
+    <ResultCard label={data.title}>
+      <CardHeader icon={Clock} title={data.title} badge={<Badge>{data.status}</Badge>} />
+      {hasBody && (
+        <CardBody className="space-y-3 pt-2">
+          {data.time_remaining && (
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-body-md text-on-surface-variant">남은 시간</span>
+              <span className="text-title-lg tabular-nums text-on-surface">{data.time_remaining}</span>
+            </div>
+          )}
+          {typeof data.progress_percent === "number" && (
+            <Meter percent={data.progress_percent} tone="primary" label="진행률" />
+          )}
+        </CardBody>
       )}
-
-      {typeof data.progress_percent === "number" && (
-        <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden mb-3">
-          <div
-            className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-            style={{ width: `${Math.min(100, Math.max(0, data.progress_percent))}%` }}
-          />
-        </div>
-      )}
-
       {data.primary_action_label && (
-        <button
-          onClick={() => data.action_id && onAction?.(data.action_id)}
-          className="w-full mt-2 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          {data.primary_action_label}
-        </button>
+        <CardActions className="pt-0">
+          <Button onClick={() => data.action_id && onAction?.(data.action_id)}>{data.primary_action_label}</Button>
+        </CardActions>
       )}
-    </div>
+    </ResultCard>
   );
 };

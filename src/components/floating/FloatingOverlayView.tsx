@@ -1,9 +1,10 @@
 import React, { useRef, useLayoutEffect, useCallback } from "react";
-import { X } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { AIState, ChatMessage } from "../../types/agent";
 import { MessageBubble } from "../chat/MessageBubble";
 import { ChatInput } from "../chat/ChatInput";
-import { motion, AnimatePresence } from "framer-motion";
+import { IconButton } from "../m3/IconButton";
 
 interface FloatingOverlayViewProps {
   aiState: AIState;
@@ -16,10 +17,20 @@ interface FloatingOverlayViewProps {
   onConfirmTask?: (approved: boolean) => void;
   onClose: () => void;
   onExpand: () => void;
+  /** 전체 화면에서 되돌아올 때 쓴다. 전체 화면은 App이 따로 그리므로 여기서는 쓰지 않는다. */
   onCollapse: () => void;
   onRetry?: () => void;
 }
 
+/** M3 emphasized-decelerate */
+const EASE_DECEL = [0.05, 0.7, 0.1, 1] as const;
+
+/**
+ * 앱·포털 화면 위에 뜨는 작은 챗불이 에이전트.
+ * 아래에 입력 알약, 대화가 시작되면 그 위에 답변 시트가 뜬다.
+ * 시트는 손잡이를 위로 끌거나 펼치기 버튼으로 전체 화면이 되고, 아래로 끌거나 바깥을 누르면 닫힌다.
+ * 전체 화면(expanded)은 App이 일반 화면으로 그린다.
+ */
 export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   aiState,
   setAiState,
@@ -30,212 +41,158 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   onConfirmTask,
   onClose,
   onExpand,
-  onCollapse,
   onRetry,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const prevMsgLengthRef = useRef(messages.length);
 
-  const handleRetryAction = useCallback((q?: string, lastUserQuery?: string) => {
-    if (onRetry) {
-      onRetry();
-    } else {
-      const queryToSend = q || lastUserQuery;
-      if (queryToSend) {
-        onSendMessage(queryToSend);
+  const handleRetryAction = useCallback(
+    (q?: string, lastUserQuery?: string) => {
+      if (onRetry) {
+        onRetry();
+      } else {
+        const queryToSend = q || lastUserQuery;
+        if (queryToSend) onSendMessage(queryToSend);
       }
-    }
-  }, [onRetry, onSendMessage]);
+    },
+    [onRetry, onSendMessage],
+  );
 
-  const handleChipClickAction = useCallback((chip: string) => {
-    onSendMessage(chip);
-  }, [onSendMessage]);
+  const handleConfirmPayloadAction = useCallback(
+    (payload: Record<string, any>) => {
+      if (payload?.roomName) {
+        onSendMessage(`${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`);
+      }
+    },
+    [onSendMessage],
+  );
 
-  const handleConfirmPayloadAction = useCallback((payload: Record<string, any>) => {
-    if (payload?.roomName) {
-      onSendMessage(
-        `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`
-      );
-    }
-  }, [onSendMessage]);
-
-  // 새 메시지가 추가되거나 질문 전송 시: 마지막 사용자 질문으로 instant 스크롤 고정
+  // 새 질문을 보내면 그 질문이 시트 맨 위에 오도록 맞춘다
   useLayoutEffect(() => {
     if (messages.length > prevMsgLengthRef.current) {
-      prevMsgLengthRef.current = messages.length;
-
       const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
-      if (lastUserMsg && scrollContainerRef.current) {
-        const container = scrollContainerRef.current;
-        const targetEl = document.getElementById(`floating-msg-${lastUserMsg.id}`);
-        if (targetEl) {
-          const containerRect = container.getBoundingClientRect();
-          const targetRect = targetEl.getBoundingClientRect();
-          const offset = targetRect.top - containerRect.top;
-          container.scrollTop = Math.max(0, container.scrollTop + offset - 8);
-        }
+      const container = scrollContainerRef.current;
+      const targetEl = lastUserMsg && document.getElementById(`floating-msg-${lastUserMsg.id}`);
+      if (container && targetEl) {
+        const offset = targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        container.scrollTop = Math.max(0, container.scrollTop + offset - 8);
       }
     }
     prevMsgLengthRef.current = messages.length;
   }, [messages.length]);
 
-  const isExpanded = aiState === "expanded";
-  const isAnsweringOrExpanded = aiState === "answering" || aiState === "expanded" || aiState === "thinking";
+  const sheetOpen = (aiState === "answering" || aiState === "thinking") && messages.length > 0;
   const isGenerating = Boolean(currentMessage?.isStreaming || aiState === "thinking");
 
-  const dragStartYRef = useRef<number>(0);
-  const isDraggingRef = useRef<boolean>(false);
-
-  const handleHandlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragStartYRef.current = e.clientY;
-    isDraggingRef.current = true;
+  // 손잡이 끌기: 위로 → 전체 화면, 아래로 → 닫기, 짧게 누르기 → 전체 화면
+  const dragStartY = useRef(0);
+  const dragging = useRef(false);
+  const onHandleDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStartY.current = e.clientY;
+    dragging.current = true;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
-  };
-
-  const handleHandlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDraggingRef.current) return;
-    isDraggingRef.current = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {}
-
-    const deltaY = e.clientY - dragStartYRef.current;
-    if (deltaY < -35) {
-      // 위로 드래그 -> 전체화면 확장
-      onExpand();
-    } else if (deltaY > 40) {
-      // 아래로 드래그 -> 축소 또는 닫기
-      if (isExpanded) {
-        onCollapse();
-      } else {
-        onClose();
-      }
-    } else if (Math.abs(deltaY) < 6) {
-      // 순수 탭/클릭
-      if (isExpanded) onCollapse();
-      else onExpand();
+    } catch {
+      /* 일부 웹뷰는 포인터 캡처를 지원하지 않는다 */
     }
+  };
+  const onHandleUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    const dy = e.clientY - dragStartY.current;
+    if (dy < -35) onExpand();
+    else if (dy > 40) onClose();
+    else if (Math.abs(dy) < 6) onExpand();
   };
 
   const handleMessageSubmit = (text: string) => {
     setRecognizedText(text);
-    if (aiState !== "expanded") {
-      setAiState("answering");
-    }
+    setAiState("answering");
     onSendMessage(text);
   };
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 15 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      className={`fixed inset-0 w-full h-full flex flex-col justify-end select-none transition-all duration-300 ${
-        isExpanded ? "p-0" : "p-3 pb-3"
-      }`}
+      transition={{ duration: 0.4, ease: EASE_DECEL }}
+      className="fixed inset-0 flex h-full w-full select-none flex-col justify-end gap-3 px-3"
+      style={{ paddingBottom: "calc(12px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))" }}
     >
-      {/* 전체화면(expanded) 모드일 때 우상단 플로팅 X 닫기 버튼 */}
-      {isExpanded && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="fixed top-3.5 right-3.5 z-50 p-2 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-[0_2px_8px_rgba(0,0,0,0.08)] text-slate-600 hover:text-slate-900 active:scale-95 transition-all cursor-pointer pointer-events-auto"
-          title="닫기"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      )}
+      {/* 바깥을 누르면 닫힌다. 시트가 열려 있으면 뒤 화면을 살짝 어둡게 해 시트에 눈이 가게 한다. */}
+      <div
+        aria-hidden
+        onClick={onClose}
+        className={`absolute inset-0 transition-colors duration-medium-2 ease-standard ${
+          sheetOpen ? "bg-scrim/20" : "bg-transparent"
+        }`}
+      />
 
-      {/* 캡슐 및 카드 바깥 영역 터치 시 닫기 레이어 */}
-      {!isExpanded && (
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="absolute inset-0 z-0 pointer-events-auto"
-        />
-      )}
-
-      {/* 2. Answering & Expanded 상태: Full 버전의 채팅 화면을 그대로 공용 활용 */}
       <AnimatePresence>
-        {isAnsweringOrExpanded && messages.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
+        {sheetOpen && (
+          <motion.section
+            aria-label="챗불이 에이전트 답변"
+            initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, transition: { duration: 0.15 } }}
-            transition={{ duration: 0.3 }}
-            className={`relative z-10 w-full max-w-xl mx-auto flex flex-col pointer-events-auto bg-[#f8fafe]/95 backdrop-blur-3xl border border-white/90 shadow-[0_16px_48px_rgba(0,30,90,0.14)] text-slate-900 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-              isExpanded
-                ? "h-full rounded-none border-none pb-safe"
-                : "rounded-[32px] max-h-[calc(92dvh-90px)] mb-3 overflow-hidden"
-            }`}
-            style={{
-              willChange: "height, transform, opacity",
-            }}
+            exit={{ opacity: 0, y: 16, transition: { duration: 0.15 } }}
+            transition={{ duration: 0.4, ease: EASE_DECEL }}
+            className="relative mx-auto flex max-h-[calc(100dvh-120px)] w-full max-w-xl flex-col overflow-hidden rounded-shape-xl bg-surface-container-low/95 text-on-surface shadow-elev-3 backdrop-blur-xl"
           >
-          {/* 바텀시트일 때만 상단 드래그 핸들 표시 (전체화면일 때는 제거) */}
-          {!isExpanded && (
+            <header className="shrink-0">
+              <div
+                onPointerDown={onHandleDown}
+                onPointerUp={onHandleUp}
+                className="flex h-6 cursor-grab touch-none items-end justify-center active:cursor-grabbing"
+              >
+                <span aria-hidden className="h-1 w-8 rounded-full bg-on-surface-variant/40" />
+              </div>
+              <div className="flex items-center gap-1 pl-5 pr-1">
+                <h2 className="flex-1 truncate text-title-sm text-on-surface-variant">챗불이 에이전트</h2>
+                <IconButton label="전체 화면으로 보기" size="sm" onClick={onExpand}>
+                  <Maximize2 className="h-5 w-5" />
+                </IconButton>
+                <IconButton label="닫기" size="sm" onClick={onClose}>
+                  <X className="h-5 w-5" />
+                </IconButton>
+              </div>
+            </header>
+
             <div
-              onPointerDown={handleHandlePointerDown}
-              onPointerUp={handleHandlePointerUp}
-              className="w-full pt-3 pb-2 flex items-center justify-center cursor-grab active:cursor-grabbing shrink-0 z-30 touch-none select-none"
-              title="위로 드래그하여 전체화면으로 확장"
+              ref={scrollContainerRef}
+              className="flex-1 select-text overflow-y-auto overscroll-contain px-5 pb-2 pt-2"
             >
-              <div className="w-10 h-1.5 rounded-full bg-slate-300/80 hover:bg-slate-400 active:scale-95 transition-all" />
+              {messages.map((msg, idx) => {
+                const lastUserQuery = messages
+                  .slice(0, idx)
+                  .reverse()
+                  .find((m) => m.role === "user")?.content;
+                return (
+                  <div key={msg.id} id={`floating-msg-${msg.id}`}>
+                    <MessageBubble
+                      message={msg}
+                      lastUserQuery={lastUserQuery}
+                      onRetry={(q) => handleRetryAction(q, lastUserQuery)}
+                      onChipClick={onSendMessage}
+                      onConfirmAction={handleConfirmPayloadAction}
+                      isTaskActive={idx === messages.length - 1 && !msg.isStreaming}
+                      onConfirmTask={onConfirmTask}
+                    />
+                  </div>
+                );
+              })}
             </div>
-          )}
-
-          {/* 본문 스크롤 영역: Full Version의 메시지 목록을 100% 동일하게 렌더링 */}
-          <div
-            ref={scrollContainerRef}
-            className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 space-y-4 select-text text-sm leading-relaxed text-slate-800 custom-scrollbar"
-          >
-            {messages.map((msg, idx) => {
-              const prevUserMsg = messages
-                .slice(0, idx)
-                .reverse()
-                .find((m) => m.role === "user");
-              const lastUserQuery = prevUserMsg?.content;
-
-              return (
-                <div key={msg.id} id={`floating-msg-${msg.id}`} className="w-full">
-                  <MessageBubble
-                    message={msg}
-                    lastUserQuery={lastUserQuery}
-                    onRetry={(q) => handleRetryAction(q, lastUserQuery)}
-                    onChipClick={handleChipClickAction}
-                    onConfirmAction={handleConfirmPayloadAction}
-                    isTaskActive={idx === messages.length - 1 && !msg.isStreaming}
-                    onConfirmTask={onConfirmTask}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          </motion.div>
+          </motion.section>
         )}
       </AnimatePresence>
 
-      {/* 3. 공용 ChatInput 컴포넌트 (플로팅 입력창) */}
       <ChatInput
         onSendMessage={handleMessageSubmit}
         isLoading={isGenerating}
         onStopGeneration={() => setAiState("listening")}
-        placeholder="챗불이에게 물어보기"
+        placeholder="챗불이 에이전트에게 물어보기"
         autoFocus={true}
         onExpand={onExpand}
         onClose={onClose}
-        onLogoClick={onExpand}
         isFloating={true}
       />
     </motion.div>

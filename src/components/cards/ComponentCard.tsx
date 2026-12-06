@@ -1,20 +1,22 @@
 import React, { useEffect, useState } from "react";
 import { ComponentCardData } from "../../types/agent";
 import {
-  BookOpen,
-  GraduationCap,
-  FileText,
-  ChevronRight,
-  CheckCircle2,
   AlertCircle,
-  ExternalLink,
-  KeyRound,
   Bell,
+  BookOpen,
+  CalendarClock,
+  CheckCircle2,
   Clock,
-  Users,
-  Smartphone,
+  ExternalLink,
+  FileText,
+  GraduationCap,
+  KeyRound,
+  LogIn,
+  Puzzle,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
+  Users,
 } from "lucide-react";
 import {
   handleAppNavigation,
@@ -24,6 +26,20 @@ import {
 import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { openIntipAppOrStore } from "../../utils/appLauncher";
 import { openIntipPopupSso } from "../../utils/ssoBridge";
+import { Button, LinkButton } from "../m3/Button";
+import {
+  Badge,
+  CardActions,
+  CardBody,
+  CardHeader,
+  CardList,
+  CardNote,
+  CardRow,
+  Meter,
+  ResultCard,
+  Stat,
+  type Tone,
+} from "./CardParts";
 
 const cardWebBridge = createWebBridgeClient();
 
@@ -35,984 +51,680 @@ interface Props {
   lastUserQuery?: string;
 }
 
-export const ComponentCard: React.FC<Props> = ({
-  data,
-  onAction,
-  onConfirmAction,
-  onRetry,
-  lastUserQuery,
-}) => {
-  const type = data.type?.toUpperCase() || "";
-  const cardData = data.data || {};
+type CardProps = Props & { cardData: Record<string, any> };
 
-  // 1. 도서관 열람실 잔여 좌석 목록 카드 (LIBRARY_ROOMS)
-  if (type === "LIBRARY_ROOMS" || type === "LIBRARY_SEATS") {
-    const rawRooms = Array.isArray(cardData.rooms)
-      ? cardData.rooms
-      : Array.isArray(cardData)
-      ? cardData
-      : [];
+/** 카드 하단의 "바로가기" 링크 버튼 */
+const FooterLink: React.FC<{ label: string; route: string }> = ({ label, route }) => (
+  <CardActions className="pt-0">
+    <Button variant="text" onClick={() => handleAppNavigation(route)}>
+      {label}
+      <ExternalLink />
+    </Button>
+  </CardActions>
+);
 
-    return (
-      <div className="w-full bg-white rounded-2xl border border-blue-100/80 shadow-sm p-4 hover:shadow-md transition-shadow">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <BookOpen className="w-4 h-4" />
-            </div>
-            <span>학산도서관 실시간 열람실 좌석</span>
-          </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100">
-            실시간 현황
-          </span>
-        </div>
-
-        <div className="divide-y divide-slate-50 py-1">
-          {rawRooms.length === 0 ? (
-            <div className="py-4 text-center text-xs text-slate-400">
-              열람실 정보를 불러오는 중이거나 운영 시간이 아닙니다.
-            </div>
-          ) : (
-            rawRooms.slice(0, 8).map((room: any, idx: number) => {
-              const name = room.name || `열람실 ${idx + 1}`;
-              const total =
-                room.total_seats ??
-                room.seats?.total ??
-                room.totalSeats ??
-                0;
-              const available =
-                room.available_seats ??
-                room.seats?.available ??
-                room.availableSeats ??
-                0;
-              const occupied =
-                room.occupied_seats ??
-                room.seats?.occupied ??
-                room.occupiedSeats ??
-                Math.max(0, total - available);
-
-              const percent = total > 0 ? Math.round((occupied / total) * 100) : 0;
-              const isFull = available <= 0 && total > 0;
-              const isBusy = percent >= 80;
-
-              const badgeColor = isFull
-                ? "bg-rose-50 text-rose-600 border-rose-100"
-                : isBusy
-                ? "bg-amber-50 text-amber-600 border-amber-100"
-                : "bg-emerald-50 text-emerald-600 border-emerald-100";
-              const badgeText = isFull ? "만석" : isBusy ? "혼잡" : "여유";
-
-              const roomUrl = room.id
-                ? `/services/library?roomId=${room.id}&tab=seats`
-                : "/services/library";
-
-              return (
-                <div
-                  key={room.id ?? idx}
-                  onClick={() => handleAppNavigation(roomUrl)}
-                  className="py-2.5 px-2 hover:bg-blue-50/40 rounded-xl transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs md:text-sm font-semibold text-slate-800 group-hover:text-blue-600 transition-colors">
-                      {name}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${badgeColor}`}
-                      >
-                        {badgeText}
-                      </span>
-                      <span className="text-xs font-bold text-slate-700">
-                        잔여 <span className="text-blue-600">{available}</span> / {total}석
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-500 transition-colors" />
-                    </div>
-                  </div>
-
-                  {/* 좌석 점유율 프로그레스 바 */}
-                  <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        isFull
-                          ? "bg-rose-500"
-                          : isBusy
-                          ? "bg-amber-500"
-                          : "bg-blue-500"
-                      }`}
-                      style={{ width: `${Math.min(100, percent)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {data.link && (
-          <div className="pt-2.5 mt-1 border-t border-slate-100 flex justify-end">
-            <button
-              onClick={() => handleAppNavigation(data.link?.route || "/services/library")}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 py-1 px-2.5 rounded-lg hover:bg-blue-50 transition-colors"
-            >
-              <span>{data.link.label || "학산도서관 바로가기"}</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-      </div>
+/** 앱 웹뷰 또는 부모 iframe으로 실행 지시를 보낸다 */
+const postAgentAction = (instruction: { action_id: string } & Record<string, any>) => {
+  if ((window as any).ReactNativeWebView) {
+    (window as any).ReactNativeWebView.postMessage(
+      JSON.stringify({
+        type: "executeAgentAction",
+        payload: { instruction },
+        requestId: instruction.action_id,
+      }),
+    );
+  } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+    window.parent.postMessage(
+      {
+        type: "EXECUTE_AGENT_ACTION",
+        instruction,
+        requestId: instruction.action_id,
+      },
+      "*",
     );
   }
+};
 
-  // 2. 도서관 좌석 배정 확인 카드 (LIBRARY_SEAT_CONFIRM)
-  if (type === "LIBRARY_SEAT_CONFIRM") {
-    const rName = cardData.roomName || "열람실";
-    const sNo = cardData.seatNo ? `${cardData.seatNo}번 ` : "";
-    const roomId = cardData.roomId;
+// 1. 도서관 열람실 잔여 좌석 (LIBRARY_ROOMS)
+const LibraryRoomsCard: React.FC<CardProps> = ({ data, cardData }) => {
+  const rawRooms = Array.isArray(cardData.rooms) ? cardData.rooms : Array.isArray(cardData) ? cardData : [];
 
-    const handleConfirm = () => {
-      const payload = {
-        action: "RESERVE_SEAT",
-        roomId,
-        roomName: rName,
-        seatNo: cardData.seatNo,
-      };
+  return (
+    <ResultCard label="학산도서관 열람실 좌석">
+      <CardHeader icon={BookOpen} title="학산도서관 열람실 좌석" subtitle="지금 남은 좌석" />
+      {rawRooms.length === 0 ? (
+        <CardBody>
+          <p className="text-body-md text-on-surface-variant">
+            열람실 정보를 불러오는 중이거나 운영 시간이 아닙니다.
+          </p>
+        </CardBody>
+      ) : (
+        <CardList label="열람실">
+          {rawRooms.slice(0, 8).map((room: any, idx: number) => {
+            const name = room.name || `열람실 ${idx + 1}`;
+            const total = room.total_seats ?? room.seats?.total ?? room.totalSeats ?? 0;
+            const available = room.available_seats ?? room.seats?.available ?? room.availableSeats ?? 0;
+            const occupied =
+              room.occupied_seats ?? room.seats?.occupied ?? room.occupiedSeats ?? Math.max(0, total - available);
 
-      if (onConfirmAction) {
-        onConfirmAction(payload);
-      } else if (onAction) {
-        onAction("lib_reserve_action");
-      }
+            const percent = total > 0 ? Math.round((occupied / total) * 100) : 0;
+            const isFull = available <= 0 && total > 0;
+            const isBusy = percent >= 80;
+            const tone: Tone = isFull ? "error" : isBusy ? "tertiary" : "primary";
+            const badgeText = isFull ? "만석" : isBusy ? "혼잡" : "여유";
+            const roomUrl = room.id ? `/services/library?roomId=${room.id}&tab=seats` : "/services/library";
 
-      // 모바일 웹뷰 네이티브 브릿지 호출 (도서관 계정 SSO 연동 세션으로 즉시 배정)
-      const seatId = cardData.seatId || cardData.seatNo || 1;
-      const instruction = {
-        action_id: `act_reserve_seat_${seatId}_${Date.now()}`,
-        auth_domain: "LIBRARY",
-        protocol: "HTTP_REST",
-        request: {
-          url: "https://lib.inu.ac.kr/pyxis-api/1/api/seat-charges",
-          method: "POST",
-          body: {
-            seatId: Number(seatId),
-            smufMethodCode: "MOBILE",
-          },
-        },
-      };
+            return (
+              <CardRow
+                key={room.id ?? idx}
+                title={name}
+                supporting={
+                  <span className="tabular-nums">
+                    <span className="font-semibold text-on-surface">{available}</span> / {total}석 남음
+                  </span>
+                }
+                trailing={<Badge tone={tone}>{badgeText}</Badge>}
+                // 막대는 "남은 좌석" 비율이라 글자(○석 남음)와 같은 방향으로 읽힌다
+                below={<Meter percent={100 - percent} tone={tone} label={`${name} 남은 좌석 ${100 - percent}%`} />}
+                onClick={() => handleAppNavigation(roomUrl)}
+              />
+            );
+          })}
+        </CardList>
+      )}
+      {data.link && (
+        <FooterLink label={data.link.label || "학산도서관 바로가기"} route={data.link.route || "/services/library"} />
+      )}
+    </ResultCard>
+  );
+};
 
-      if ((window as any).ReactNativeWebView) {
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({
-            type: "executeAgentAction",
-            payload: { instruction },
-            requestId: instruction.action_id,
-          })
-        );
-      } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage(
-          {
-            type: "EXECUTE_AGENT_ACTION",
-            instruction,
-            requestId: instruction.action_id,
-          },
-          "*"
-        );
-      }
+// 2. 도서관 좌석 배정 확인 (LIBRARY_SEAT_CONFIRM)
+const LibrarySeatConfirmCard: React.FC<CardProps> = ({ cardData, onConfirmAction, onAction }) => {
+  const rName = cardData.roomName || "열람실";
+  const sNo = cardData.seatNo ? `${cardData.seatNo}번 ` : "";
+  const roomId = cardData.roomId;
+
+  const handleConfirm = () => {
+    const payload = {
+      action: "RESERVE_SEAT",
+      roomId,
+      roomName: rName,
+      seatNo: cardData.seatNo,
     };
 
-    return (
-      <div className="w-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base pb-2 border-b border-slate-100">
-          <CheckCircle2 className="w-5 h-5 text-blue-600" />
-          <span>학산도서관 좌석 배정 신청 확인</span>
-        </div>
+    if (onConfirmAction) {
+      onConfirmAction(payload);
+    } else if (onAction) {
+      onAction("lib_reserve_action");
+    }
 
-        <div className="py-3">
-          <div className="text-xs text-slate-500 mb-1">신청 대상 좌석</div>
-          <div className="text-base font-bold text-slate-800">
-            {rName} <span className="text-blue-600">{sNo}좌석</span>
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed mt-2 bg-blue-50/60 p-2.5 rounded-xl border border-blue-100/60">
-            버튼을 누르면 INTIP 앱 내 보안 세션(백그라운드 웹뷰)을 통해 학산도서관 좌석 배정이 즉시 신청됩니다.
-          </p>
-        </div>
-
-        <div className="flex gap-2 pt-2 border-t border-slate-100">
-          <button
-            onClick={handleConfirm}
-            className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>확인 및 배정 신청하기</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 2-B. 스터디룸 예약 확인 카드 (LIBRARY_STUDY_ROOM_CONFIRM)
-  if (type === "LIBRARY_STUDY_ROOM_CONFIRM") {
-    const roomName = cardData.roomName || "스터디룸";
-    const date = cardData.date || "오늘";
-    const beginTime = cardData.beginTime || "";
-    const endTime = cardData.endTime || "";
-    const timeStr = beginTime && endTime ? `${beginTime} ~ ${endTime}` : beginTime || "이용 시간 미정";
-
-    const handleStudyConfirm = () => {
-      const instruction = {
-        action_id: `act_reserve_study_room_${cardData.roomId || 9}_${Date.now()}`,
-        auth_domain: "LIBRARY",
-        protocol: "HTTP_REST",
-        request: {
-          url: "https://lib.inu.ac.kr/pyxis-api/1/api/room-charges",
-          method: "POST",
-          body: {
-            roomId: cardData.roomId || 9,
-            roomUseSectionId: 1,
-            beginTime: `${date} ${beginTime}`,
-            endTime: `${date} ${endTime}`,
-            companionCnt: 1,
-            patronMessage: "학습 및 회의",
-            smufMethodCode: "MOBILE",
-          },
+    // 모바일 웹뷰 네이티브 브릿지 호출 (도서관 계정 SSO 연동 세션으로 즉시 배정)
+    const seatId = cardData.seatId || cardData.seatNo || 1;
+    postAgentAction({
+      action_id: `act_reserve_seat_${seatId}_${Date.now()}`,
+      auth_domain: "LIBRARY",
+      protocol: "HTTP_REST",
+      request: {
+        url: "https://lib.inu.ac.kr/pyxis-api/1/api/seat-charges",
+        method: "POST",
+        body: {
+          seatId: Number(seatId),
+          smufMethodCode: "MOBILE",
         },
-      };
+      },
+    });
+  };
 
-      if ((window as any).ReactNativeWebView) {
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({
-            type: "executeAgentAction",
-            payload: { instruction },
-            requestId: instruction.action_id,
-          })
-        );
-      } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage(
-          {
-            type: "EXECUTE_AGENT_ACTION",
-            instruction,
-            requestId: instruction.action_id,
-          },
-          "*"
-        );
-      }
-    };
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-indigo-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base pb-2 border-b border-slate-100">
-          <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-          <span>학산도서관 스터디룸 예약 신청 확인</span>
-        </div>
-
-        <div className="py-3">
-          <div className="text-xs text-slate-500 mb-1">예약 대상 스터디룸</div>
-          <div className="text-base font-bold text-slate-800">
-            {roomName} <span className="text-indigo-600">({timeStr})</span>
-          </div>
-          <div className="text-xs text-slate-600 mt-1">예약 날짜: {date}</div>
-          <p className="text-xs text-slate-600 leading-relaxed mt-2 bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100/60">
-            버튼을 누르면 INTIP 앱 내 보안 세션을 통해 학산도서관 스터디룸 예약이 즉시 접수됩니다.
-          </p>
-        </div>
-
-        <div className="flex gap-2 pt-2 border-t border-slate-100">
-          <button
-            onClick={handleStudyConfirm}
-            className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>확인 및 예약 신청하기</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 2-C. 도서관 스터디룸 목록 카드 (LIBRARY_STUDY_ROOMS)
-  if (type === "LIBRARY_STUDY_ROOMS") {
-    const rawRooms = Array.isArray(cardData.rooms)
-      ? cardData.rooms
-      : Array.isArray(cardData)
-      ? cardData
-      : [];
-    const notice = cardData.notice || "스터디룸 예약은 1회 최대 2시간 가능합니다. (이용 시작 20분 내 입실 필수)";
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-indigo-100/80 shadow-sm p-4 hover:shadow-md transition-shadow">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-            <span>학산도서관 스터디룸</span>
-          </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
-            예약 가능
-          </span>
-        </div>
-
-        <p className="text-[11px] text-slate-500 bg-slate-50 rounded-lg p-2 my-2.5">
-          💡 {notice}
-        </p>
-
-        <div className="divide-y divide-slate-50 py-1">
-          {rawRooms.length === 0 ? (
-            <div className="py-4 text-center text-xs text-slate-400">
-              스터디룸 정보를 불러오는 중입니다.
-            </div>
-          ) : (
-            rawRooms.map((room: any, idx: number) => {
-              const name = room.name || `스터디룸 ${idx + 1}`;
-              const location = room.location || "학산도서관";
-              const quota = room.quota || "정원 미정";
-              const tags = Array.isArray(room.tags) ? room.tags : [];
-              const roomUrl = room.id
-                ? `/services/library?roomId=${room.id}&tab=study`
-                : "/services/library?tab=study";
-
-              return (
-                <div
-                  key={room.id ?? idx}
-                  onClick={() => handleAppNavigation(roomUrl)}
-                  className="py-2.5 px-2 hover:bg-indigo-50/40 rounded-xl transition-colors cursor-pointer group"
-                >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs md:text-sm font-semibold text-slate-800 group-hover:text-indigo-600 transition-colors">
-                        {name}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-medium">
-                        {location}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-indigo-600 bg-indigo-50/80 px-2 py-0.5 rounded-md border border-indigo-100/60">
-                        {quota}
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 transition-colors" />
-                    </div>
-                  </div>
-
-                  {tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {tags.map((tag: string, tIdx: number) => (
-                        <span
-                          key={tIdx}
-                          className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {data.link && (
-          <div className="pt-2.5 mt-1 border-t border-slate-100 flex justify-end">
-            <button
-              onClick={() => handleAppNavigation(data.link?.route || "/services/library?tab=study")}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 py-1 px-2.5 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
-            >
-              <span>{data.link.label || "스터디룸 전체보기"}</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // 3. 학적 정보 카드 (ACADEMIC_INFO)
-  if (type === "ACADEMIC_INFO") {
-    const studentName =
-      cardData.koreanName ||
-      cardData.name ||
-      cardData.studentName ||
-      cardData.korNm ||
-      "학우님";
-    const studentId =
-      cardData.studentId ||
-      cardData.id ||
-      cardData.stdNo ||
-      cardData.hakbeon ||
-      (cardData.entryYear ? `${cardData.entryYear}학번` : "");
-    const department =
-      cardData.departmentName ||
-      cardData.department ||
-      cardData.dept ||
-      cardData.major ||
-      cardData.deptName ||
-      "";
-    const college = cardData.collegeName || cardData.colgNm || "";
-    const status =
-      cardData.enrollmentStatus ||
-      cardData.status ||
-      cardData.academicStatus ||
-      "재학";
-    const subStatus =
-      cardData.latestEnrollmentChange || cardData.flSchregModGbn || "";
-    const credits =
-      cardData.acquiredCredits ||
-      cardData.totalCredits ||
-      cardData.credits ||
-      "";
-    const gpa =
-      cardData.gradeAverage || cardData.gpa || cardData.mrksAvg || "";
-    const semester =
-      cardData.completedSemesterCount ||
-      cardData.completedSemesterName ||
-      (cardData.grade ? `${cardData.grade}학년` : "");
-    const advisor =
-      cardData.advisorProfessorName ||
-      cardData.advisor ||
-      cardData.profNm ||
-      "";
-
-    const displayAffiliation = [college, department].filter(Boolean).join(" ");
-    const badgeText =
-      subStatus && subStatus !== status ? `${status} · ${subStatus}` : status;
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-indigo-100 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <GraduationCap className="w-4 h-4" />
-            </div>
-            <span>학적 기본 정보</span>
-          </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-            {badgeText}
-          </span>
-        </div>
-
-        <div className="pt-3 pb-2 border-b border-slate-50">
-          <div className="flex items-baseline gap-2">
-            <span className="font-bold text-slate-900 text-base">{studentName}</span>
-            {studentId && (
-              <span className="text-xs text-slate-400 font-medium">{studentId}</span>
-            )}
-          </div>
-          {displayAffiliation && (
-            <div className="text-xs text-slate-500 mt-0.5">
-              {displayAffiliation}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 py-3 text-center">
-          <div className="bg-slate-50/80 rounded-xl p-2.5">
-            <span className="text-[10px] text-slate-400 block mb-0.5 font-medium">취득 학점</span>
-            <span className="font-bold text-slate-800 text-xs md:text-sm">
-              {credits ? `${credits}학점` : "-"}
-            </span>
-          </div>
-          <div className="bg-slate-50/80 rounded-xl p-2.5">
-            <span className="text-[10px] text-slate-400 block mb-0.5 font-medium">평점 평균</span>
-            <span className="font-bold text-indigo-600 text-xs md:text-sm">
-              {gpa ? `${gpa}` : "-"}
-            </span>
-          </div>
-          <div className="bg-slate-50/80 rounded-xl p-2.5">
-            <span className="text-[10px] text-slate-400 block mb-0.5 font-medium">이수 학기</span>
-            <span className="font-bold text-slate-800 text-xs md:text-sm">
-              {semester || "-"}
-            </span>
+  return (
+    <ResultCard label="좌석 배정 신청 확인">
+      <CardHeader icon={BookOpen} title="좌석 배정을 신청할까요?" tone="tertiary" />
+      <CardBody className="space-y-3 pt-2">
+        <div>
+          <div className="text-body-md text-on-surface-variant">신청할 좌석</div>
+          <div className="text-title-lg text-on-surface">
+            {rName} <span className="text-primary">{sNo}좌석</span>
           </div>
         </div>
+        <CardNote icon={ShieldCheck}>
+          버튼을 누르면 INTIP 앱의 보안 세션으로 학산도서관 좌석 배정을 바로 신청해요.
+        </CardNote>
+      </CardBody>
+      <CardActions className="pt-0">
+        <Button onClick={handleConfirm}>
+          <CheckCircle2 />
+          배정 신청하기
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
 
-        {advisor && (
-          <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50/50 text-indigo-900 text-xs font-medium my-1">
-            <BookOpen className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>지도교수: {advisor} 교수님</span>
-          </div>
-        )}
+// 2-B. 스터디룸 예약 확인 (LIBRARY_STUDY_ROOM_CONFIRM)
+const StudyRoomConfirmCard: React.FC<CardProps> = ({ cardData }) => {
+  const roomName = cardData.roomName || "스터디룸";
+  const date = cardData.date || "오늘";
+  const beginTime = cardData.beginTime || "";
+  const endTime = cardData.endTime || "";
+  const timeStr = beginTime && endTime ? `${beginTime} ~ ${endTime}` : beginTime || "이용 시간 미정";
 
-        {data.link && (
-          <div className="pt-2 border-t border-slate-100 flex justify-end">
-            <button
-              onClick={() => handleAppNavigation(data.link?.route || "/mypage")}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 py-1 px-2.5 rounded-lg hover:bg-indigo-50 transition-colors"
-            >
-              <span>{data.link.label || "학적 정보 상세보기"}</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
+  const handleStudyConfirm = () => {
+    postAgentAction({
+      action_id: `act_reserve_study_room_${cardData.roomId || 9}_${Date.now()}`,
+      auth_domain: "LIBRARY",
+      protocol: "HTTP_REST",
+      request: {
+        url: "https://lib.inu.ac.kr/pyxis-api/1/api/room-charges",
+        method: "POST",
+        body: {
+          roomId: cardData.roomId || 9,
+          roomUseSectionId: 1,
+          beginTime: `${date} ${beginTime}`,
+          endTime: `${date} ${endTime}`,
+          companionCnt: 1,
+          patronMessage: "학습 및 회의",
+          smufMethodCode: "MOBILE",
+        },
+      },
+    });
+  };
 
-  // 4. LMS 과제 카드 (LMS_ASSIGNMENTS)
-  if (type === "LMS_ASSIGNMENTS") {
-    const events = Array.isArray(cardData.events)
-      ? cardData.events
-      : Array.isArray(cardData)
-      ? cardData
-      : [];
+  return (
+    <ResultCard label="스터디룸 예약 확인">
+      <CardHeader icon={Users} title="스터디룸을 예약할까요?" tone="tertiary" />
+      <CardBody className="space-y-3 pt-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body-md">
+          <dt className="text-on-surface-variant">스터디룸</dt>
+          <dd className="font-semibold text-on-surface">{roomName}</dd>
+          <dt className="text-on-surface-variant">날짜</dt>
+          <dd className="text-on-surface">{date}</dd>
+          <dt className="text-on-surface-variant">시간</dt>
+          <dd className="tabular-nums text-on-surface">{timeStr}</dd>
+        </dl>
+        <CardNote icon={ShieldCheck}>
+          버튼을 누르면 INTIP 앱의 보안 세션으로 학산도서관 스터디룸 예약을 바로 접수해요.
+        </CardNote>
+      </CardBody>
+      <CardActions className="pt-0">
+        <Button onClick={handleStudyConfirm}>
+          <CheckCircle2 />
+          예약 신청하기
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
 
-    return (
-      <div className="w-full bg-white rounded-2xl border border-emerald-100 shadow-sm p-4 hover:shadow-md transition-shadow">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <FileText className="w-4 h-4" />
-            </div>
-            <span>이러닝(LMS) 과제 및 일정</span>
-          </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">
-            총 {events.length}건
-          </span>
-        </div>
+// 2-C. 스터디룸 목록 (LIBRARY_STUDY_ROOMS)
+const StudyRoomsCard: React.FC<CardProps> = ({ data, cardData }) => {
+  const rawRooms = Array.isArray(cardData.rooms) ? cardData.rooms : Array.isArray(cardData) ? cardData : [];
+  const notice = cardData.notice || "스터디룸 예약은 1회 최대 2시간 가능합니다. (이용 시작 20분 내 입실 필수)";
 
-        <div className="divide-y divide-slate-50 py-1">
-          {events.length === 0 ? (
-            <div className="py-4 text-center text-xs text-slate-400">
-              마감 예정인 과제나 일정이 없습니다.
-            </div>
-          ) : (
-            events.slice(0, 5).map((ev: any, idx: number) => {
-              const name = ev.name || ev.title || "과제";
-              const cName = ev.course?.fullname || ev.courseName || "";
-              const due = ev.formattedtime || ev.timedue || ev.dueDate || "마감 예정";
-              const url = ev.url || "https://lms.inu.ac.kr";
+  return (
+    <ResultCard label="학산도서관 스터디룸">
+      <CardHeader icon={Users} title="학산도서관 스터디룸" />
+      <CardBody className="pb-2 pt-1">
+        <CardNote>{notice}</CardNote>
+      </CardBody>
+      {rawRooms.length === 0 ? (
+        <CardBody>
+          <p className="text-body-md text-on-surface-variant">스터디룸 정보를 불러오는 중입니다.</p>
+        </CardBody>
+      ) : (
+        <CardList label="스터디룸">
+          {rawRooms.map((room: any, idx: number) => {
+            const tags: string[] = Array.isArray(room.tags) ? room.tags : [];
+            const roomUrl = room.id ? `/services/library?roomId=${room.id}&tab=study` : "/services/library?tab=study";
+            return (
+              <CardRow
+                key={room.id ?? idx}
+                title={room.name || `스터디룸 ${idx + 1}`}
+                supporting={[room.location || "학산도서관", ...tags].join(" · ")}
+                trailing={<Badge tone="neutral">{room.quota || "정원 미정"}</Badge>}
+                onClick={() => handleAppNavigation(roomUrl)}
+              />
+            );
+          })}
+        </CardList>
+      )}
+      {data.link && (
+        <FooterLink
+          label={data.link.label || "스터디룸 전체보기"}
+          route={data.link.route || "/services/library?tab=study"}
+        />
+      )}
+    </ResultCard>
+  );
+};
 
-              return (
-                <div
-                  key={idx}
-                  onClick={() => handleAppNavigation(url)}
-                  className="py-2.5 px-2 hover:bg-emerald-50/40 rounded-xl transition-colors cursor-pointer group flex items-center justify-between"
-                >
-                  <div className="pr-3">
-                    <div className="text-xs md:text-sm font-medium text-slate-800 group-hover:text-emerald-600 transition-colors line-clamp-1">
-                      {name}
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      {cName && `${cName} · `}
-                      <span className="text-rose-500 font-medium">{due}</span>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-500 transition-colors shrink-0" />
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-    );
-  }
+// 3. 학적 정보 (ACADEMIC_INFO)
+const AcademicInfoCard: React.FC<CardProps> = ({ data, cardData }) => {
+  const studentName = cardData.koreanName || cardData.name || cardData.studentName || cardData.korNm || "학우님";
+  const studentId =
+    cardData.studentId ||
+    cardData.id ||
+    cardData.stdNo ||
+    cardData.hakbeon ||
+    (cardData.entryYear ? `${cardData.entryYear}학번` : "");
+  const department =
+    cardData.departmentName || cardData.department || cardData.dept || cardData.major || cardData.deptName || "";
+  const college = cardData.collegeName || cardData.colgNm || "";
+  const status = cardData.enrollmentStatus || cardData.status || cardData.academicStatus || "재학";
+  const subStatus = cardData.latestEnrollmentChange || cardData.flSchregModGbn || "";
+  const credits = cardData.acquiredCredits || cardData.totalCredits || cardData.credits || "";
+  const gpa = cardData.gradeAverage || cardData.gpa || cardData.mrksAvg || "";
+  const semester =
+    cardData.completedSemesterCount ||
+    cardData.completedSemesterName ||
+    (cardData.grade ? `${cardData.grade}학년` : "");
+  const advisor = cardData.advisorProfessorName || cardData.advisor || cardData.profNm || "";
 
-  // 5-1. INTIP 서비스 로그인 필요 카드 (AUTH_REQUIRED)
-  if (type === "AUTH_REQUIRED") {
-    const isApp = isMobileAppEnvironment(cardData.clientContext);
-    const isIframe =
-      typeof window !== "undefined" && window.parent && window.parent !== window;
+  const displayAffiliation = [college, department].filter(Boolean).join(" ");
+  const badgeText = subStatus && subStatus !== status ? `${status} · ${subStatus}` : status;
 
-    const handleLoginClick = async () => {
-      if (!isApp && !isIframe) {
-        const token = await openIntipPopupSso();
-        if (token && onRetry) {
-          onRetry(lastUserQuery);
+  return (
+    <ResultCard label="학적 정보">
+      <CardHeader
+        icon={GraduationCap}
+        title={
+          <>
+            {studentName}
+            {studentId && <span className="ml-2 text-body-md font-normal text-on-surface-variant">{studentId}</span>}
+          </>
         }
-        return;
-      }
-      handleAppNavigation(data.link?.route || "/login");
-    };
+        subtitle={displayAffiliation || undefined}
+        badge={<Badge>{badgeText}</Badge>}
+      />
+      <CardBody className="space-y-2 pt-2">
+        <dl className="grid grid-cols-3 gap-2">
+          <Stat label="취득 학점" value={credits ? `${credits}학점` : "-"} />
+          <Stat label="평점 평균" value={gpa ? `${gpa}` : "-"} emphasis />
+          <Stat label="이수 학기" value={semester || "-"} />
+        </dl>
+        {advisor && <p className="px-1 text-body-md text-on-surface-variant">지도교수 {advisor} 교수님</p>}
+      </CardBody>
+      {data.link && <FooterLink label={data.link.label || "학적 정보 상세보기"} route={data.link.route || "/mypage"} />}
+    </ResultCard>
+  );
+};
 
-    return (
-      <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-        <div className="font-bold text-slate-900 text-base mb-1">
-          {data.title || "로그인이 필요한 서비스예요"}
-        </div>
-        <p className="text-xs text-slate-500 leading-relaxed mb-4">
+// 4. 이러닝 과제 (LMS_ASSIGNMENTS)
+const LmsAssignmentsCard: React.FC<CardProps> = ({ cardData }) => {
+  const events = Array.isArray(cardData.events) ? cardData.events : Array.isArray(cardData) ? cardData : [];
+
+  return (
+    <ResultCard label="이러닝 과제와 일정">
+      <CardHeader
+        icon={FileText}
+        title="이러닝 과제와 일정"
+        badge={<Badge tone="neutral">{events.length}건</Badge>}
+      />
+      {events.length === 0 ? (
+        <CardBody>
+          <p className="text-body-md text-on-surface-variant">마감 예정인 과제나 일정이 없습니다.</p>
+        </CardBody>
+      ) : (
+        <CardList label="과제">
+          {events.slice(0, 5).map((ev: any, idx: number) => {
+            const cName = ev.course?.fullname || ev.courseName || "";
+            const due = ev.formattedtime || ev.timedue || ev.dueDate || "마감 예정";
+            return (
+              <CardRow
+                key={idx}
+                title={ev.name || ev.title || "과제"}
+                supporting={
+                  <>
+                    {cName && `${cName} · `}
+                    <span className="inline-flex items-center gap-1 font-semibold text-error">
+                      <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                      {due}
+                    </span>
+                  </>
+                }
+                onClick={() => handleAppNavigation(ev.url || "https://lms.inu.ac.kr")}
+              />
+            );
+          })}
+        </CardList>
+      )}
+    </ResultCard>
+  );
+};
+
+// 5-1. INTIP 로그인 필요 (AUTH_REQUIRED)
+const AuthRequiredCard: React.FC<CardProps> = ({ data, cardData, onRetry, lastUserQuery }) => {
+  const isApp = isMobileAppEnvironment(cardData.clientContext);
+  const isIframe = typeof window !== "undefined" && window.parent && window.parent !== window;
+
+  const handleLoginClick = async () => {
+    if (!isApp && !isIframe) {
+      const token = await openIntipPopupSso();
+      if (token && onRetry) {
+        onRetry(lastUserQuery);
+      }
+      return;
+    }
+    handleAppNavigation(data.link?.route || "/login");
+  };
+
+  return (
+    <ResultCard label="로그인 필요">
+      <CardHeader icon={LogIn} title={data.title || "로그인이 필요한 서비스예요"} tone="neutral" />
+      <CardBody className="pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">
           {cardData.message ||
             "맞춤 알림, 빈자리 감시 등 개인화 기능을 이용하려면 INTIP 계정 로그인이 필요합니다."}
         </p>
-        <button
-          type="button"
-          onClick={() => void handleLoginClick()}
-          className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-        >
-          {data.link?.label || "INTIP 로그인하기"}
-        </button>
-      </div>
-    );
-  }
-
-  // 5. 포털 계정 연동 안내 카드 (PORTAL_AUTH_REQUIRED / LMS_AUTH_REQUIRED 공통)
-  if (type === "PORTAL_AUTH_REQUIRED" || type === "LMS_AUTH_REQUIRED") {
-    const isApp = isMobileAppEnvironment(cardData.clientContext);
-    const [isExtension, setIsExtension] = useState<boolean>(() =>
-      isExtensionAgentEnvironment(),
-    );
-    const isMobileBrowser =
-      typeof navigator !== "undefined" &&
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-    useEffect(() => {
-      if (isApp || isExtension) return;
-      const handleReady = () => setIsExtension(true);
-      window.addEventListener("inuCampusExtensionReady", handleReady);
-      window.addEventListener("unidormExtensionReady", handleReady);
-      return () => {
-        window.removeEventListener("inuCampusExtensionReady", handleReady);
-        window.removeEventListener("unidormExtensionReady", handleReady);
-      };
-    }, [isApp, isExtension]);
-
-    const handleOpenExtensionAuth = async () => {
-      const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
-      if (res.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
-        window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
-        return;
-      }
-      if (res.success && onRetry) {
-        onRetry(lastUserQuery);
-      }
-    };
-
-    const handleOpenModalOrPage = () => {
-      if (!isApp && isExtension) {
-        void handleOpenExtensionAuth();
-        return;
-      }
-      // 1) 모바일 네이티브 브릿지 (앱 직송)
-      if ((window as any).ReactNativeWebView) {
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({
-            type: "navigateTo",
-            payload: { path: "/mypage/portal", url: "/mypage/portal" },
-          })
-        );
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({ type: "openPortalAccountModal" })
-        );
-      }
-      // 2) 부모창 iframe 통신 (inu-portal-web)
-      if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage(
-          {
-            type: "INTIP_NAVIGATE",
-            url: "/mypage/portal",
-          },
-          "*"
-        );
-        window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
-      }
-      // 3) 자체 내비게이션 및 창 이벤트
-      handleAppNavigation("/mypage/portal");
-      window.dispatchEvent(new CustomEvent("openPortalAccountModal"));
-    };
-
-    // 5-A. 모바일 앱·PC 확장 둘 다 없는 일반 웹 브라우저 환경
-    if (!isApp && !isExtension) {
-      if (!isMobileBrowser) {
-        return (
-          <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <div className="font-bold text-slate-900 text-base mb-1">
-              크롬 확장이 필요해요
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed mb-3.5">
-              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 서버를 거치지 않고 내 브라우저(인천대 서비스 연동 도우미)에서만 실행됩니다.
-            </p>
-
-            <div className="mb-4 p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-left">
-              <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside pl-0.5">
-                <li><strong className="text-slate-700">기본 학적 정보</strong> (취득 학점, 성적, 학적 상태)</li>
-                <li><strong className="text-slate-700">이러닝 LMS</strong> (과제 마감 알림 및 수강 강좌)</li>
-                <li><strong className="text-slate-700">학산도서관</strong> (열람실 좌석 및 스터디룸 예약)</li>
-              </ul>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <a
-                href="https://github.com/inu-appcenter/inu-campus-extension/releases/latest"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>크롬 확장 설치하기</span>
-              </a>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isExtensionAgentEnvironment()) {
-                    setIsExtension(true);
-                  } else if (onRetry) {
-                    onRetry(lastUserQuery);
-                  }
-                }}
-                className="w-full py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                <span>설치 완료 후 다시 확인하기</span>
-              </button>
-            </div>
-          </div>
-        );
-      }
-
-      return (
-        <div className="w-full bg-white rounded-2xl border border-blue-100 shadow-sm p-5 hover:shadow-md transition-shadow">
-          <div className="flex flex-col items-center text-center pb-3 border-b border-slate-100">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0061ff] flex items-center justify-center mb-2.5 shadow-2xs">
-              <Smartphone className="w-6 h-6 stroke-[2]" />
-            </div>
-            <div className="font-bold text-slate-800 text-base md:text-lg mb-1">
-              모바일 앱에서 이용할 수 있어요
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed max-w-md">
-              개인정보 보호를 위해 학적·성적·이러닝·도서관 조회는 모바일 앱 또는 PC 크롬 확장에서만 실행됩니다.
-            </p>
-          </div>
-
-          <div className="my-3.5 p-3.5 bg-slate-50/80 rounded-xl border border-slate-100 text-left">
-            <div className="text-xs font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-blue-600" />
-              <span>연동 시 이용 가능한 기능</span>
-            </div>
-            <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside pl-0.5">
-              <li><strong className="text-slate-700">기본 학적 정보</strong> (취득 학점, 성적, 학적 상태를 조회해요)</li>
-              <li><strong className="text-slate-700">이러닝 LMS</strong> (과제 마감 알림과 수강 강좌를 확인해요)</li>
-              <li><strong className="text-slate-700">학산도서관</strong> (열람실 좌석 배정 및 스터디룸을 예약해요)</li>
-            </ul>
-          </div>
-
-          <div className="flex flex-col gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => openIntipAppOrStore("mypage/portal")}
-              className="w-full py-2.5 px-4 bg-[#0061ff] hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-            >
-              <Smartphone className="w-4 h-4" />
-              <span>앱 열기 및 설치</span>
-            </button>
-
-            {onRetry && (
-              <button
-                type="button"
-                onClick={() => onRetry(lastUserQuery)}
-                className="w-full py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                <span>연동 완료 후 다시 질문하기</span>
-              </button>
-            )}
-          </div>
-
-          <div className="text-[11px] text-slate-400 text-center mt-2.5">
-            이 폰에서 직접 작업이 수행돼요.
-          </div>
-        </div>
-      );
-    }
-
-    // 5-B / 5-C. PC 크롬 확장 또는 모바일 앱 환경 (미연동 상태)
-    const storageNotice =
-      !isApp && isExtension
-        ? "학적 정보, 이러닝(LMS) 과제, 도서관 이용을 위해 최초 1회 포털 계정 연동이 필요합니다. 입력하신 정보는 이 브라우저 메모리(세션)에만 보관되며 브라우저 종료 또는 60분 미사용 시 자동 삭제됩니다."
-        : "학적 정보, 이러닝(LMS) 과제, 도서관 이용을 위해 최초 1회 포털 계정 연동이 필요합니다. 입력하신 정보는 기기 보안 영역(KeyStore)에만 안전하게 보관됩니다.";
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-rose-100 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
-            <KeyRound className="w-5 h-5" />
-          </div>
-          <div className="flex-1">
-            <div className="font-bold text-slate-800 text-sm md:text-base mb-1">
-              포털 계정 연동이 필요해요
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {storageNotice}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 pt-3 mt-3 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={handleOpenModalOrPage}
-            className="w-full py-2.5 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-          >
-            <KeyRound className="w-4 h-4" />
-            <span>포털 계정 연동하기</span>
-          </button>
-
-          {onRetry && (
-            <button
-              type="button"
-              onClick={() => onRetry(lastUserQuery)}
-              className="w-full py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-blue-600" />
-              <span>연동 완료 후 다시 질문하기</span>
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 6. 연동된 계정의 일시적 학적 조회 실패 안내 카드 (ACADEMIC_FETCH_FAILED)
-  if (type === "ACADEMIC_FETCH_FAILED") {
-    const detail = cardData.message || "포털 또는 학교 ERP 응답을 확인하지 못했습니다.";
-    const isExt = !isMobileAppEnvironment(cardData.clientContext) && isExtensionAgentEnvironment();
-    return (
-      <div className="w-full bg-white rounded-2xl border border-amber-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-            <KeyRound className="w-5 h-5" />
-          </div>
-          <div className="flex-1">
-            <div className="font-bold text-slate-800 text-sm md:text-base mb-1">
-              포털에서 학적 정보를 가져오지 못했어요
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed mb-1">
-              포털 세션이 만료되었거나 학교 ERP 응답이 지연되고 있습니다. 다시 시도하거나 포털을 재연동해 주세요.
-            </p>
-            <p className="text-[11px] text-slate-400">{detail}</p>
-          </div>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2 pt-3 mt-3 border-t border-slate-100">
-          {onRetry && (
-            <button
-              type="button"
-              onClick={() => onRetry(lastUserQuery)}
-              className="flex-1 py-2 px-4 bg-[#191F28] hover:bg-[#2D3540] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>다시 시도하기</span>
-            </button>
-          )}
-          {isExt && (
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
-                if (res.success && onRetry) onRetry(lastUserQuery);
-              }}
-              className="flex-1 py-2 px-4 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>포털 다시 연동하기</span>
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 7. 실시간 빈자리 감시(스나이퍼) 결과 카드 (CAMPUS_WATCH_RESULT)
-  if (type === "CAMPUS_WATCH_RESULT") {
-    const targetName = cardData.targetName || "힐링존";
-    const remainingMinutes = cardData.remainingMinutes || cardData.job?.remainingMinutes || 90;
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base">
-            <Bell className="w-4 h-4 text-blue-600" />
-            <span>실시간 빈자리 감시 시작</span>
-          </div>
-          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-100 animate-pulse">
-            감시 중
-          </span>
-        </div>
-
-        <div className="py-3">
-          <div className="text-base font-bold text-slate-800 mb-1">
-            {targetName} 빈자리 스나이퍼
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            서버가 실시간으로 안전하게 감시 중입니다. 빈자리가 발생하는 즉시 푸시 알림을 보내드릴게요!
-          </p>
-          <div className="flex items-center gap-1.5 mt-2.5 text-xs text-amber-600 bg-amber-50/60 p-2 rounded-xl">
-            <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span>최대 감시 시간: 약 {remainingMinutes}분 (만료 시 자동 종료)</span>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-slate-100 flex justify-end">
-          <button
-            onClick={() => handleAppNavigation("/mypage/notification/smart-watch")}
-            className="w-full py-2.5 px-4 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <span>감시 목록 및 관리 페이지 열기</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 8. 기기 로컬 감시 등록 카드 (LOCAL_WATCH_ACTION)
-  if (type === "LOCAL_WATCH_ACTION") {
-    const targetName = cardData.targetName || "좌석";
-    const handleRegisterLocal = () => {
-      const payload = {
-        watchType: cardData.watchType || "SPECIFIC_SEAT_SNIPER",
-        roomId: cardData.roomId,
-        roomName: targetName,
-        seatNo: cardData.seatNo,
-        durationMinutes: cardData.durationMinutes || 90,
-      };
-      if ((window as any).ReactNativeWebView) {
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({ type: "registerLocalWatchJob", payload })
-        );
-      }
-      if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "REGISTER_LOCAL_WATCH_JOB", payload }, "*");
-      }
-    };
-
-    return (
-      <div className="w-full bg-white rounded-2xl border border-indigo-200 shadow-sm p-5 hover:shadow-md transition-shadow">
-        <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm md:text-base pb-3 border-b border-slate-100">
-          <Bell className="w-4 h-4 text-indigo-600" />
-          <span>기기 내 빈자리 감시 ({targetName})</span>
-        </div>
-        <p className="text-xs text-slate-600 py-3 leading-relaxed">
-          {targetName}의 빈자리를 앱에서 백그라운드로 감시합니다. 아래 버튼을 눌러 기기 알림을 활성화하세요.
-        </p>
-        <button
-          onClick={handleRegisterLocal}
-          className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-        >
-          <Bell className="w-4 h-4" />
-          <span>기기 감시 등록하기</span>
-        </button>
-      </div>
-    );
-  }
-
-  // 9. 기본 Fallback
-  return (
-    <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-      <div className="flex items-center gap-2 font-semibold text-slate-800 text-sm pb-2 border-b border-slate-100">
-        <AlertCircle className="w-4 h-4 text-blue-600" />
-        <span>{data.type || "컴포넌트 안내"}</span>
-      </div>
-      <div className="py-2 text-xs text-slate-600">
-        {data.link ? (
-          <button
-            onClick={() => handleAppNavigation(data.link?.route || "")}
-            className="text-blue-600 underline font-medium hover:text-blue-800"
-          >
-            {data.link.label || "바로가기"}
-          </button>
-        ) : (
-          JSON.stringify(cardData)
-        )}
-      </div>
-    </div>
+      </CardBody>
+      <CardActions>
+        <Button onClick={() => void handleLoginClick()}>{data.link?.label || "INTIP 로그인"}</Button>
+      </CardActions>
+    </ResultCard>
   );
+};
+
+const PORTAL_FEATURES: [string, string][] = [
+  ["학적 정보", "취득 학점, 성적, 학적 상태"],
+  ["이러닝", "과제 마감과 수강 강좌"],
+  ["학산도서관", "내 좌석 확인과 연장"],
+];
+
+const FeatureList: React.FC = () => (
+  <ul className="space-y-1.5 rounded-shape-md bg-surface-container px-3 py-3 text-body-md">
+    {PORTAL_FEATURES.map(([name, desc]) => (
+      <li key={name} className="flex gap-2">
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+        <span className="text-on-surface-variant">
+          <span className="font-semibold text-on-surface">{name}</span> {desc}
+        </span>
+      </li>
+    ))}
+  </ul>
+);
+
+// 5. 포털 계정 연동 안내 (PORTAL_AUTH_REQUIRED / LMS_AUTH_REQUIRED)
+const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery }) => {
+  const isApp = isMobileAppEnvironment(cardData.clientContext);
+  const [isExtension, setIsExtension] = useState<boolean>(() => isExtensionAgentEnvironment());
+  const isMobileBrowser = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+  useEffect(() => {
+    if (isApp || isExtension) return;
+    const handleReady = () => setIsExtension(true);
+    window.addEventListener("inuCampusExtensionReady", handleReady);
+    window.addEventListener("unidormExtensionReady", handleReady);
+    return () => {
+      window.removeEventListener("inuCampusExtensionReady", handleReady);
+      window.removeEventListener("unidormExtensionReady", handleReady);
+    };
+  }, [isApp, isExtension]);
+
+  const handleOpenExtensionAuth = async () => {
+    const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+    if (res.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
+      window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
+      return;
+    }
+    if (res.success && onRetry) {
+      onRetry(lastUserQuery);
+    }
+  };
+
+  const handleOpenModalOrPage = () => {
+    if (!isApp && isExtension) {
+      void handleOpenExtensionAuth();
+      return;
+    }
+    // 1) 모바일 네이티브 브릿지 (앱 직송)
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: "navigateTo",
+          payload: { path: "/mypage/portal", url: "/mypage/portal" },
+        }),
+      );
+      (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "openPortalAccountModal" }));
+    }
+    // 2) 부모창 iframe 통신 (inu-portal-web)
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "INTIP_NAVIGATE", url: "/mypage/portal" }, "*");
+      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+    }
+    // 3) 자체 내비게이션 및 창 이벤트
+    handleAppNavigation("/mypage/portal");
+    window.dispatchEvent(new CustomEvent("openPortalAccountModal"));
+  };
+
+  // 5-A. 모바일 앱·PC 확장 둘 다 없는 일반 PC 브라우저
+  if (!isApp && !isExtension && !isMobileBrowser) {
+    return (
+      <ResultCard label="확장 프로그램 필요">
+        <CardHeader icon={Puzzle} title="PC에서는 확장 프로그램이 필요해요" tone="neutral" />
+        <CardBody className="space-y-3 pb-2 pt-1">
+          <p className="text-body-md text-on-surface-variant">
+            개인정보 보호를 위해 학생 계정 조회는 서버를 거치지 않고 내 브라우저의 INU 캠퍼스 확장 프로그램에서만
+            실행돼요.
+          </p>
+          <FeatureList />
+        </CardBody>
+        <CardActions>
+          <Button
+            variant="text"
+            onClick={() => {
+              if (isExtensionAgentEnvironment()) {
+                setIsExtension(true);
+              } else if (onRetry) {
+                onRetry(lastUserQuery);
+              }
+            }}
+          >
+            <RotateCcw />
+            설치 후 다시 확인
+          </Button>
+          <LinkButton
+            href="https://github.com/inu-appcenter/inu-campus-extension/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink />
+            확장 프로그램 설치
+          </LinkButton>
+        </CardActions>
+      </ResultCard>
+    );
+  }
+
+  // 5-A'. 휴대폰 브라우저: 앱으로 안내
+  if (!isApp && !isExtension) {
+    return (
+      <ResultCard label="앱에서 이용 가능">
+        <CardHeader icon={Smartphone} title="INTIP 앱에서 이용할 수 있어요" tone="neutral" />
+        <CardBody className="space-y-3 pb-2 pt-1">
+          <p className="text-body-md text-on-surface-variant">
+            개인정보 보호를 위해 학생 계정 조회는 앱이나 PC 확장 프로그램에서만 실행돼요. 앱에서는 이 휴대폰 안에서
+            바로 처리해요.
+          </p>
+          <FeatureList />
+        </CardBody>
+        <CardActions>
+          {onRetry && (
+            <Button variant="text" onClick={() => onRetry(lastUserQuery)}>
+              <RotateCcw />
+              연동 후 다시 질문
+            </Button>
+          )}
+          <Button onClick={() => openIntipAppOrStore("mypage/portal")}>
+            <Smartphone />
+            앱 열기
+          </Button>
+        </CardActions>
+      </ResultCard>
+    );
+  }
+
+  // 5-B / 5-C. PC 확장 또는 앱 (미연동)
+  const storageNotice =
+    !isApp && isExtension
+      ? "입력한 정보는 이 브라우저의 세션에만 보관되고, 브라우저를 닫거나 60분 동안 쓰지 않으면 지워져요."
+      : "입력한 정보는 이 기기의 보안 영역(KeyStore)에만 보관돼요.";
+
+  return (
+    <ResultCard label="포털 계정 연동 필요">
+      <CardHeader icon={KeyRound} title="포털 계정을 한 번 연동해 주세요" tone="tertiary" />
+      <CardBody className="space-y-3 pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">학적, 이러닝 과제, 도서관 정보를 보려면 처음 한 번 연동이 필요해요.</p>
+        <CardNote icon={ShieldCheck}>{storageNotice}</CardNote>
+      </CardBody>
+      <CardActions>
+        {onRetry && (
+          <Button variant="text" onClick={() => onRetry(lastUserQuery)}>
+            <RotateCcw />
+            연동 후 다시 질문
+          </Button>
+        )}
+        <Button onClick={handleOpenModalOrPage}>
+          <KeyRound />
+          포털 계정 연동
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
+
+// 6. 학적 조회 일시 실패 (ACADEMIC_FETCH_FAILED)
+const AcademicFetchFailedCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery }) => {
+  const detail = cardData.message || "포털 또는 학교 ERP 응답을 확인하지 못했습니다.";
+  const isExt = !isMobileAppEnvironment(cardData.clientContext) && isExtensionAgentEnvironment();
+  return (
+    <ResultCard label="학적 정보 조회 실패">
+      <CardHeader icon={AlertCircle} title="포털에서 학적 정보를 가져오지 못했어요" tone="error" />
+      <CardBody className="space-y-1 pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">
+          포털 세션이 만료됐거나 학교 시스템 응답이 늦어지고 있어요. 다시 시도하거나 포털을 다시 연동해 주세요.
+        </p>
+        <p className="text-body-sm text-on-surface-variant">{detail}</p>
+      </CardBody>
+      <CardActions>
+        {isExt && (
+          <Button
+            variant="text"
+            onClick={async () => {
+              const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+              if (res.success && onRetry) onRetry(lastUserQuery);
+            }}
+          >
+            <KeyRound />
+            포털 다시 연동
+          </Button>
+        )}
+        {onRetry && (
+          <Button onClick={() => onRetry(lastUserQuery)}>
+            <RotateCcw />
+            다시 시도
+          </Button>
+        )}
+      </CardActions>
+    </ResultCard>
+  );
+};
+
+// 7. 서버 빈자리 감시 시작 (CAMPUS_WATCH_RESULT)
+const CampusWatchCard: React.FC<CardProps> = ({ cardData }) => {
+  const targetName = cardData.targetName || "힐링존";
+  const remainingMinutes = cardData.remainingMinutes || cardData.job?.remainingMinutes || 90;
+
+  return (
+    <ResultCard label="빈자리 알림 시작">
+      <CardHeader
+        icon={Bell}
+        title={`${targetName} 빈자리 알림을 켰어요`}
+        badge={<Badge>감시 중</Badge>}
+      />
+      <CardBody className="space-y-3 pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">빈자리가 나면 바로 앱 알림을 보내 드릴게요.</p>
+        <CardNote icon={Clock}>최대 {remainingMinutes}분 동안 확인하고, 시간이 지나면 자동으로 끝나요.</CardNote>
+      </CardBody>
+      <CardActions>
+        <Button variant="tonal" onClick={() => handleAppNavigation("/mypage/notification/smart-watch")}>
+          알림 목록 관리
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
+
+// 8. 기기 안에서 빈자리 감시 등록 (LOCAL_WATCH_ACTION)
+const LocalWatchCard: React.FC<CardProps> = ({ cardData }) => {
+  const targetName = cardData.targetName || "좌석";
+  const handleRegisterLocal = () => {
+    const payload = {
+      watchType: cardData.watchType || "SPECIFIC_SEAT_SNIPER",
+      roomId: cardData.roomId,
+      roomName: targetName,
+      seatNo: cardData.seatNo,
+      durationMinutes: cardData.durationMinutes || 90,
+    };
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "registerLocalWatchJob", payload }));
+    }
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "REGISTER_LOCAL_WATCH_JOB", payload }, "*");
+    }
+  };
+
+  return (
+    <ResultCard label="빈자리 알림 등록">
+      <CardHeader icon={Bell} title={`${targetName} 빈자리 알림`} />
+      <CardBody className="pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">
+          앱이 이 기기에서 {targetName}의 빈자리를 확인해요. 아래 버튼을 눌러 알림을 켜 주세요.
+        </p>
+      </CardBody>
+      <CardActions>
+        <Button onClick={handleRegisterLocal}>
+          <Bell />
+          알림 켜기
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
+
+// 9. 모르는 카드
+const FallbackCard: React.FC<CardProps> = ({ data, cardData }) => (
+  <ResultCard>
+    <CardHeader icon={AlertCircle} title={data.title || "안내"} tone="neutral" />
+    {data.link ? (
+      <FooterLink label={data.link.label || "바로가기"} route={data.link.route || ""} />
+    ) : (
+      <CardBody>
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all text-body-sm text-on-surface-variant">
+          {JSON.stringify(cardData, null, 2)}
+        </pre>
+      </CardBody>
+    )}
+  </ResultCard>
+);
+
+const CARDS: Record<string, React.FC<CardProps>> = {
+  LIBRARY_ROOMS: LibraryRoomsCard,
+  LIBRARY_SEATS: LibraryRoomsCard,
+  LIBRARY_SEAT_CONFIRM: LibrarySeatConfirmCard,
+  LIBRARY_STUDY_ROOM_CONFIRM: StudyRoomConfirmCard,
+  LIBRARY_STUDY_ROOMS: StudyRoomsCard,
+  ACADEMIC_INFO: AcademicInfoCard,
+  LMS_ASSIGNMENTS: LmsAssignmentsCard,
+  AUTH_REQUIRED: AuthRequiredCard,
+  PORTAL_AUTH_REQUIRED: PortalAuthCard,
+  LMS_AUTH_REQUIRED: PortalAuthCard,
+  ACADEMIC_FETCH_FAILED: AcademicFetchFailedCard,
+  CAMPUS_WATCH_RESULT: CampusWatchCard,
+  LOCAL_WATCH_ACTION: LocalWatchCard,
+};
+
+/** 서버가 type으로 고른 카드를 그린다. 각 카드는 별도 컴포넌트라 훅 순서가 섞이지 않는다. */
+export const ComponentCard: React.FC<Props> = (props) => {
+  const type = props.data.type?.toUpperCase() || "";
+  const Card = CARDS[type] ?? FallbackCard;
+  return <Card {...props} cardData={props.data.data || {}} />;
 };

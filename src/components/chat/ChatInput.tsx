@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
-import { ArrowRight, Square } from "lucide-react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Square } from "lucide-react";
+import { cn } from "../m3/cn";
 import chatbotLogo from "../../assets/chatbot-logo.svg";
 
 interface ChatInputProps {
@@ -15,11 +16,18 @@ interface ChatInputProps {
   className?: string;
 }
 
+const MAX_TEXTAREA = 160;
+
+/**
+ * 떠 있는 입력 알약. 전체 화면에서는 화면 맨 아래에 붙고, 뒤로 지나가는 답변은
+ * 아래쪽 면 그라데이션과 블러에 가려 안내 문구와 겹치지 않는다.
+ * 자기 높이를 --composer-h로 알려 본문 아래 여백과 스낵바 위치가 따라오게 한다.
+ */
 export const ChatInput: React.FC<ChatInputProps> = ({
   onSendMessage,
   isLoading,
   onStopGeneration,
-  placeholder = "챗불이에게 물어보기",
+  placeholder = "챗불이 에이전트에게 물어보기",
   autoFocus = true,
   onExpand,
   onClose,
@@ -30,175 +38,180 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [input, setInput] = useState("");
   const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  // 초기 마운트 시에만 1회 포커스 시도 (답변 생성 완료 후 멋대로 키보드가 다시 올라오는 현상 방지)
+  // 처음 열 때만 포커스한다. 답변이 끝날 때마다 키보드가 다시 올라오지 않게 하기 위해서다.
   useEffect(() => {
-    if (autoFocus) {
-      const timer = setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 100);
-      return () => clearTimeout(timer);
-    }
+    if (!autoFocus) return;
+    // 터치 기기에서 자동 포커스는 키보드가 화면 절반을 덮으므로 하지 않는다
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    const t = setTimeout(() => textareaRef.current?.focus(), 100);
+    return () => clearTimeout(t);
   }, []);
 
-  const handleInputResize = () => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${Math.min(
-        textareaRef.current.scrollHeight,
-        120
-      )}px`;
-    }
+  useLayoutEffect(() => {
+    if (isFloating || !rootRef.current) return;
+    const el = rootRef.current;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty("--composer-h", `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isFloating]);
+
+  const resize = () => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, MAX_TEXTAREA)}px`;
   };
 
-  const handleSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (isLoading) {
-      onStopGeneration?.();
-      return;
-    }
-    if (input.trim()) {
-      onSendMessage(input.trim());
-      setInput("");
-      if (textareaRef.current) textareaRef.current.style.height = "auto";
-    }
+  const send = () => {
+    const text = input.trim();
+    if (!text || isLoading) return;
+    onSendMessage(text);
+    setInput("");
+    requestAnimationFrame(resize);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSubmit();
+      send();
     }
   };
 
-  // Drag gestures on the floating input bar (drag up -> expand, drag down -> close)
-  const dragStartYRef = useRef<number>(0);
-  const isDraggingRef = useRef<boolean>(false);
-
-  const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.closest("textarea, button, a, input, [role='button']")) {
-      return;
-    }
-    dragStartYRef.current = e.clientY;
-    isDraggingRef.current = true;
+  // 플로팅 알약 끌기: 위로 끌면 펼치기, 아래로 끌면 닫기
+  const dragStartY = useRef(0);
+  const dragging = useRef(false);
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("textarea, button, a, input")) return;
+    dragStartY.current = e.clientY;
+    dragging.current = true;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
-  };
-
-  const handleContainerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDraggingRef.current) return;
-    isDraggingRef.current = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {}
-
-    const deltaY = e.clientY - dragStartYRef.current;
-    if (deltaY < -30 && onExpand) {
-      onExpand();
-    } else if (deltaY > 35 && onClose) {
-      onClose();
-    } else {
-      textareaRef.current?.focus();
+    } catch {
+      /* 일부 웹뷰는 포인터 캡처를 지원하지 않는다 */
     }
   };
-
-  const handleLogoClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (onLogoClick) {
-      onLogoClick();
-    } else if (onExpand) {
-      onExpand();
-    }
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    const dy = e.clientY - dragStartY.current;
+    if (dy < -30 && onExpand) onExpand();
+    else if (dy > 35 && onClose) onClose();
+    else textareaRef.current?.focus();
   };
+
+  const canSend = input.trim().length > 0;
+  const logoAction = onLogoClick ?? onExpand;
+
+  const pill = (
+    <div
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      className={cn(
+        "surface-float flex min-h-14 cursor-text items-end gap-1 rounded-shape-xl p-2 shadow-elev-2 transition-shadow duration-short-4 ease-standard",
+        isFocused && "shadow-elev-3 outline outline-2 -outline-offset-2 outline-primary/50",
+      )}
+    >
+      {logoAction ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            logoAction();
+          }}
+          aria-label="전체 화면으로 펼치기"
+          title="전체 화면으로 펼치기"
+          className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+        >
+          <img src={chatbotLogo} alt="" className="h-7 w-7" />
+        </button>
+      ) : (
+        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center">
+          <img src={chatbotLogo} alt="" className="h-7 w-7" />
+        </span>
+      )}
+
+      <textarea
+        ref={textareaRef}
+        rows={1}
+        value={input}
+        aria-label="질문 입력"
+        onChange={(e) => {
+          setInput(e.target.value);
+          resize();
+        }}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        onKeyDown={handleKeyDown}
+        placeholder={isLoading ? "답변을 만들고 있어요…" : placeholder}
+        enterKeyHint="send"
+        className="min-h-10 flex-1 resize-none self-center bg-transparent px-1 py-2 text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
+        style={{ maxHeight: MAX_TEXTAREA }}
+      />
+
+      <button
+        type="button"
+        onClick={() => (isLoading ? onStopGeneration?.() : send())}
+        disabled={!isLoading && !canSend}
+        aria-label={isLoading ? "답변 중지" : "보내기"}
+        title={isLoading ? "답변 중지" : "보내기"}
+        className={cn(
+          "state-layer relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors duration-medium-2 ease-emphasized",
+          isLoading
+            ? "bg-secondary-container text-on-secondary-container"
+            : canSend
+              ? "bg-primary text-on-primary"
+              : "bg-on-surface/10 text-on-surface/40",
+        )}
+      >
+        <ArrowUp
+          className={cn(
+            "absolute h-5 w-5 transition-all duration-medium-2 ease-emphasized",
+            isLoading ? "rotate-90 scale-50 opacity-0" : "opacity-100",
+          )}
+          strokeWidth={2.5}
+        />
+        <Square
+          className={cn(
+            "absolute h-4 w-4 transition-all duration-medium-2 ease-emphasized",
+            isLoading ? "opacity-100" : "-rotate-90 scale-50 opacity-0",
+          )}
+          fill="currentColor"
+        />
+      </button>
+    </div>
+  );
+
+  if (isFloating) {
+    return (
+      <div className={cn("pointer-events-auto relative z-20 mx-auto w-full max-w-xl", className)}>
+        {pill}
+        {isFocused && (
+          <p className="mt-1.5 px-2 text-center text-body-sm text-on-surface-variant">
+            비밀번호·주민등록번호 같은 민감한 정보는 입력하지 마세요.
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
-      style={
-        isFloating
-          ? undefined
-          : {
-              bottom:
-                "max(16px, calc(var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 16px))",
-            }
-      }
-      className={
-        isFloating
-          ? `w-full max-w-xl mx-auto pointer-events-auto relative z-20 ${className}`
-          : `absolute left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[800px] z-20 flex flex-col gap-2 pointer-events-auto ${className}`
-      }
-    >
-      <div
-        onPointerDown={handleContainerPointerDown}
-        onPointerUp={handleContainerPointerUp}
-        className={`relative rounded-[24px] bg-gradient-to-t from-white/80 via-white/90 to-slate-100/80 backdrop-blur-xl shadow-[0px_4px_20px_rgba(0,30,80,0.10)] transition-all duration-300 border cursor-text ${
-          isFocused ? "border-blue-500/50 shadow-blue-500/15" : "border-white/90 shadow-sm"
-        }`}
-      >
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center bg-transparent rounded-[24px] py-1.5 pl-3.5 pr-2 w-full min-h-[52px] box-border"
-        >
-          {/* Left Chatbot Logo Button */}
-          <button
-            type="button"
-            onClick={handleLogoClick}
-            className="p-1 rounded-xl hover:bg-slate-100/60 active:scale-90 transition-transform cursor-pointer shrink-0 mr-2 flex items-center justify-center"
-            title={onLogoClick || onExpand ? "전체화면으로 확장" : "챗불이 AI"}
-          >
-            <img
-              src={chatbotLogo}
-              alt="챗불이 로고"
-              className="w-6 h-6 object-contain shrink-0 select-none pointer-events-none"
-            />
-          </button>
-
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              handleInputResize();
-            }}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
-            onKeyDown={handleKeyDown}
-            placeholder={isLoading ? "답변을 생성하고 있습니다..." : placeholder}
-            disabled={isLoading}
-            className="flex-1 bg-transparent border-0 outline-none text-[15px] font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-semibold resize-none max-h-[120px] leading-relaxed mr-2.5 self-center scrollbar-none"
-          />
-
-          <button
-            type="submit"
-            disabled={!isLoading && !input.trim()}
-            title={isLoading ? "응답 중지" : "전송"}
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
-              isLoading
-                ? "bg-rose-500 text-white cursor-pointer hover:scale-105 active:scale-95 shadow-md shadow-rose-500/20"
-                : input.trim().length > 0
-                ? "bg-[#0061ff] text-white cursor-pointer hover:scale-105 active:scale-95 shadow-[0px_0px_10px_0px_rgba(145,206,255,0.7)]"
-                : "bg-slate-300 text-white cursor-default"
-            }`}
-          >
-            {isLoading ? (
-              <Square size={15} fill="currentColor" className="pointer-events-none" />
-            ) : (
-              <ArrowRight size={19} strokeWidth={2.5} className="pointer-events-none" />
-            )}
-          </button>
-        </form>
-      </div>
-
-      {/* 채팅 내용은 AI 서버로 전송되므로, 민감한 정보를 넣지 않도록 미리 알린다.
-          플로팅 모드는 자리가 좁아 입력 중일 때만 보여 준다. */}
-      {(!isFloating || isFocused) && (
-        <p className="m-0 mt-1.5 px-2 text-center text-[11px] leading-snug text-slate-400 select-none">
-          비밀번호, 주민등록번호 같은 민감한 정보는 입력하지 마세요.
-        </p>
+      ref={rootRef}
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-surface from-40% to-transparent px-3 pt-8 medium:px-4",
+        className,
       )}
+      style={{ paddingBottom: "calc(8px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))" }}
+    >
+      <div className="pointer-events-auto mx-auto w-full max-w-reading">
+        {pill}
+        <p className="px-2 pt-2 text-center text-body-sm text-on-surface-variant">
+          비밀번호·주민등록번호 같은 민감한 정보는 입력하지 마세요.
+        </p>
+      </div>
     </div>
   );
 };
