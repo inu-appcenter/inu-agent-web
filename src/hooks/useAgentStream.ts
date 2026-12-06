@@ -21,6 +21,51 @@ const agentWebBridge = createWebBridgeClient({
 const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
+/**
+ * Agent Task 런타임 사용 여부 (기본값: 사용).
+ * /api/v1/agent/* 로 멀티턴 작업(되묻기·승인·계획·브라우저 조작)을 수행한다.
+ * URL ?runtime=legacy 또는 VITE_AGENT_RUNTIME=legacy 이면 기존 /api/v1/chat/* 흐름을 쓴다.
+ */
+const USE_TASK_RUNTIME = (() => {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("runtime");
+    return (fromUrl || import.meta.env.VITE_AGENT_RUNTIME || "task") !== "legacy";
+  } catch {
+    return true;
+  }
+})();
+
+/** 브라우저 조작(BROWSER_ACTION) 한 번에 허용하는 시간: 페이지 이동 + 포털 자동 로그인까지 */
+const BROWSER_ACTION_TIMEOUT_MS = 90_000;
+
+/** 단말기 브라우저 조작 상태 문구 */
+function browserActionStatusTitle(action: ClientActionInstruction): string {
+  const body = (action.request?.body || {}) as { op?: string };
+  let host = "학교 사이트";
+  try {
+    host = new URL(action.request.url).hostname.replace(/\.inu\.ac\.kr$/, "") || host;
+  } catch {
+    // 무시
+  }
+  const site =
+    host === "starinu" ? "STARinU" : host === "portal" || host === "erp" ? "포털" : host === "lms" ? "이러닝"
+      : host === "lib" ? "도서관" : host === "job" ? "취업경력개발원" : host === "www" ? "학교 홈페이지" : host;
+  switch (body.op) {
+    case "open":
+      return `${site} 페이지를 여는 중입니다...`;
+    case "click":
+      return `${site} 화면에서 항목을 누르는 중입니다...`;
+    case "type":
+      return `${site} 화면에 입력하는 중입니다...`;
+    case "select":
+      return `${site} 화면에서 항목을 고르는 중입니다...`;
+    case "back":
+      return `${site} 이전 페이지로 돌아가는 중입니다...`;
+    default:
+      return `${site}에서 작업 중입니다...`;
+  }
+}
+
 const generateUUID = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -169,9 +214,86 @@ export function useAgentStream() {
   >(new Map());
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
+  const extensionCapabilitiesRef = useRef<string[]>([]);
+  useEffect(() => {
+    // 확장 프로그램 기능 확인 (구버전 확장은 capabilities가 없어 서버가 링크 이동만 하는 모드로 동작)
+    const probe = () => {
+      if (!isExtensionAgentEnvironment()) return;
+      void agentWebBridge
+        .sendAction("getExtensionStatus", null, 4000)
+        .then((res) => {
+          const caps = (res?.data as { capabilities?: unknown } | undefined)?.capabilities;
+          extensionCapabilitiesRef.current = Array.isArray(caps) ? caps.map(String) : [];
+        })
+        .catch(() => undefined);
+    };
+    probe();
+    window.addEventListener("inuCampusExtensionReady", probe);
+    window.addEventListener("unidormExtensionReady", probe);
+    return () => {
+      window.removeEventListener("inuCampusExtensionReady", probe);
+      window.removeEventListener("unidormExtensionReady", probe);
+    };
+  }, []);
+  const roomsRef = useRef<ChatRoom[]>(rooms);
   useEffect(() => {
     currentRoomIdRef.current = currentRoomId;
   }, [currentRoomId]);
+  useEffect(() => {
+    roomsRef.current = rooms;
+  }, [rooms]);
+
+  const patchMessage = useCallback(
+    (roomId: string, msgId: string, patch: (msg: ChatMessage) => Partial<ChatMessage>) => {
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id !== roomId
+            ? r
+            : { ...r, messages: r.messages.map((m) => (m.id === msgId ? { ...m, ...patch(m) } : m)) },
+        ),
+      );
+    },
+    [],
+  );
+
+  /**
+   * Agent Task 런타임 전용 이벤트(TASK / PLAN / ASK_USER / CONFIRM_REQUIRED / ERROR)를 처리한다.
+   * 처리했으면 true를 돌려주고, 나머지 이벤트(TOKEN, CARD, STATUS, ACTION_REQUIRED …)는 기존 로직이 처리한다.
+   */
+  const applyTaskEvent = useCallback(
+    (event: any, roomId: string, msgId: string): boolean => {
+      if (!USE_TASK_RUNTIME) return false;
+      switch (event.event_type) {
+        case "TASK":
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id === roomId
+                ? { ...r, taskId: event.task_id || r.taskId, taskStatus: event.task_status || r.taskStatus }
+                : r,
+            ),
+          );
+          // 계획은 PLAN 이벤트가 온 답변에만 붙인다 (응답마다 같은 목록이 반복되지 않도록)
+          return true;
+        case "PLAN":
+          patchMessage(roomId, msgId, () => ({ plan: event.plan || [] }));
+          return true;
+        case "ASK_USER":
+          patchMessage(roomId, msgId, () => ({ ask: event.ask }));
+          return true;
+        case "CONFIRM_REQUIRED":
+          patchMessage(roomId, msgId, () => ({ confirmation: event.confirmation, confirmationState: "pending" }));
+          return true;
+        case "ERROR":
+          patchMessage(roomId, msgId, (m) => ({
+            content: m.content || event.error || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+          }));
+          return true;
+        default:
+          return false;
+      }
+    },
+    [patchMessage],
+  );
 
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
@@ -323,9 +445,12 @@ export function useAgentStream() {
         msgId: targetMsgId,
       });
 
+      const isBrowserAction = action.protocol === "BROWSER_ACTION";
       const isBrowse =
         action.protocol === "BROWSER_SNAPSHOT" || action.action_type === "BROWSE";
-      const statusTitle = isBrowse
+      const statusTitle = isBrowserAction
+        ? browserActionStatusTitle(action)
+        : isBrowse
         ? action.auth_domain === "STARINU"
           ? "STARinU 페이지를 백그라운드에서 탐색 중입니다..."
           : "인천대학교 페이지를 백그라운드에서 탐색 중입니다..."
@@ -370,7 +495,8 @@ export function useAgentStream() {
       const needsConfirm =
         action.action_type === "MUTATION" ||
         action.requires_confirmation === true;
-      if (needsConfirm && !hasNative && (hasIframeParent || hasExtension)) {
+      // 서버 승인 카드에서 이미 승인한 작업(user_confirmed)은 다시 묻지 않는다
+      if (needsConfirm && !action.user_confirmed && !hasNative && (hasIframeParent || hasExtension)) {
         const label = action.ui_label || "학교 시스템 변경 작업을 실행";
         const confirmed = window.confirm(
           `${label}하시겠습니까?\n확인을 누르면 연동된 세션으로 즉시 실행됩니다.`,
@@ -412,7 +538,11 @@ export function useAgentStream() {
         );
       } else if (hasExtension) {
         void agentWebBridge
-          .sendAction("executeAgentAction", { instruction: action }, 45000)
+          .sendAction(
+            "executeAgentAction",
+            { instruction: action },
+            isBrowserAction ? BROWSER_ACTION_TIMEOUT_MS : 45000,
+          )
           .then((extRes) => {
             window.dispatchEvent(
               new CustomEvent("intipAgentResult", {
@@ -626,6 +756,11 @@ export function useAgentStream() {
           }
         }
 
+        // Agent Task 런타임이면 같은 작업(taskId)을 재개하고, 아니면 기존 action-callback 사용
+        const resumeTaskId = USE_TASK_RUNTIME
+          ? roomsRef.current.find((r) => r.id === targetRoomId)?.taskId
+          : undefined;
+
         // 대기 안내 문구/임시 카드를 비우고 콜백 결과로 대체
         const isPendingActionStatus = (id?: string) =>
           Boolean(id && (id === "p2p_action_waiting" || id.startsWith("action_")));
@@ -639,8 +774,9 @@ export function useAgentStream() {
                 msg.id === targetMsgId
                   ? {
                       ...msg,
-                      content: "",
-                      cards: [],
+                      // Task 런타임은 대기 문구를 보내지 않으므로 앞서 받은 내용/카드를 유지
+                      content: resumeTaskId ? msg.content : "",
+                      cards: resumeTaskId ? msg.cards : [],
                       isStreaming: true,
                       toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
                       timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
@@ -656,23 +792,39 @@ export function useAgentStream() {
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         try {
-          const callbackResponse = await fetch(`${CORE_URL}/api/v1/chat/action-callback`, {
+          const callbackUrl = resumeTaskId
+            ? `${CORE_URL}/api/v1/agent/resume`
+            : `${CORE_URL}/api/v1/chat/action-callback`;
+          const callbackBody = resumeTaskId
+            ? {
+                taskId: resumeTaskId,
+                kind: "client_action",
+                action_id: actionResult.action_id,
+                success: actionResult.success,
+                data: sanitizedCallbackData,
+                error_code: actionResult.error_code,
+                error_message: actionResult.error_message,
+                client: clientTenant,
+                clientContext: clientContextRef.current || undefined,
+              }
+            : {
+                action_id: actionResult.action_id,
+                session_id: targetRoomId,
+                success: actionResult.success,
+                data: sanitizedCallbackData,
+                error_code: actionResult.error_code,
+                error_message: actionResult.error_message,
+                original_message: resolvedOriginalMessage,
+                client: clientTenant,
+                client_context: clientContextRef.current || undefined,
+              };
+          const callbackResponse = await fetch(callbackUrl, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "X-AppCenter-Client": clientTenant,
             },
-            body: JSON.stringify({
-              action_id: actionResult.action_id,
-              session_id: targetRoomId,
-              success: actionResult.success,
-              data: sanitizedCallbackData,
-              error_code: actionResult.error_code,
-              error_message: actionResult.error_message,
-              original_message: resolvedOriginalMessage,
-              client: clientTenant,
-              client_context: clientContextRef.current || undefined,
-            }),
+            body: JSON.stringify(callbackBody),
           });
 
           if (!callbackResponse.ok || !callbackResponse.body) {
@@ -699,6 +851,7 @@ export function useAgentStream() {
 
               try {
                 const event = JSON.parse(jsonStr);
+                if (applyTaskEvent(event, targetRoomId, targetMsgId)) continue;
 
                 if (event.event_type === "STATUS") {
                   const statusItem = {
@@ -969,8 +1122,9 @@ export function useAgentStream() {
   }, [currentRoomId]);
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, opts?: { confirmation?: { approved: boolean } }) => {
       if (!text.trim() || isLoading) return;
+      const isConfirmationReply = Boolean(opts?.confirmation && currentRoom.taskId);
 
       setRecognizedText(text);
       setAiStateState((curr) => {
@@ -1007,7 +1161,21 @@ export function useAgentStream() {
             ? {
                 ...r,
                 title: initialTitle,
-                messages: [...r.messages, userMsg, assistantMsg],
+                messages: [
+                  // 대기 중이던 승인 카드는 이번 응답으로 닫는다 (버튼 또는 채팅으로 답한 경우 모두)
+                  ...r.messages.map((m) =>
+                    m.confirmation && (m.confirmationState ?? "pending") === "pending"
+                      ? {
+                          ...m,
+                          confirmationState: (opts?.confirmation?.approved ? "approved" : "rejected") as
+                            | "approved"
+                            | "rejected",
+                        }
+                      : m,
+                  ),
+                  userMsg,
+                  assistantMsg,
+                ],
               }
             : r
         )
@@ -1045,25 +1213,54 @@ export function useAgentStream() {
         ...(clientContextRef.current || {}),
         isApp: Boolean(clientContextRef.current?.isApp ?? isMobileAppEnvironment()),
         hasExtension: isExtensionAgentEnvironment(),
+        // 확장 프로그램이 숨은 창 브라우저 조작(클릭·입력)을 지원하는지
+        browserActions:
+          isExtensionAgentEnvironment() && extensionCapabilitiesRef.current.includes("browser_action"),
         hasActionRunner:
           Boolean(clientContextRef.current?.hasActionRunner) ||
           isLocalActionRunnerAvailable(),
       };
 
+      const recentHistory = currentRoom.messages.slice(-6).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      let streamUrl = `${CORE_URL}/api/v1/chat/stream`;
+      let streamBody: Record<string, any> = {
+        message: text,
+        session_id: currentRoomId,
+        client: clientTenant,
+        client_context: resolvedClientContext,
+        history: recentHistory,
+      };
+      if (isConfirmationReply) {
+        // 승인 카드 버튼 → 대기 중인 작업 재개
+        streamUrl = `${CORE_URL}/api/v1/agent/resume`;
+        streamBody = {
+          taskId: currentRoom.taskId,
+          kind: "confirmation",
+          approved: Boolean(opts?.confirmation?.approved),
+          client: clientTenant,
+          clientContext: resolvedClientContext,
+        };
+      } else if (USE_TASK_RUNTIME) {
+        // 같은 대화방의 작업을 이어간다. 되묻기 대기 중이면 이 메시지가 답변으로 쓰인다.
+        streamUrl = `${CORE_URL}/api/v1/agent/stream`;
+        streamBody = {
+          message: text,
+          taskId: currentRoom.taskId,
+          client: clientTenant,
+          clientContext: resolvedClientContext,
+          // 서버가 대화를 기억하므로 기존 작업이 있으면 history를 보내지 않는다
+          history: currentRoom.taskId ? [] : recentHistory,
+        };
+      }
+
       try {
-        const response = await fetch(`${CORE_URL}/api/v1/chat/stream`, {
+        const response = await fetch(streamUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            message: text,
-            session_id: currentRoomId,
-            client: clientTenant,
-            client_context: resolvedClientContext,
-            history: currentRoom.messages.slice(-6).map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-          }),
+          body: JSON.stringify(streamBody),
           signal: controller.signal,
         });
 
@@ -1099,6 +1296,7 @@ export function useAgentStream() {
 
             try {
               const event = JSON.parse(jsonStr);
+              if (applyTaskEvent(event, currentRoomId, assistantMsgId)) continue;
 
               if (event.event_type === "STATUS") {
                 const statusItem = {
@@ -1337,7 +1535,7 @@ export function useAgentStream() {
                       })
                     );
                   }
-                }, 50000);
+                }, action.protocol === "BROWSER_ACTION" ? BROWSER_ACTION_TIMEOUT_MS + 5000 : 50000);
               } else if (event.event_type === "DONE") {
                 if (!hasPendingActionRef.current) {
                   setIsLoading(false);
@@ -1387,9 +1585,14 @@ export function useAgentStream() {
         abortControllerRef.current = null;
       }
     },
-    [isLoading, currentRoom, currentRoomId, clientTenant]
+    [isLoading, currentRoom, currentRoomId, clientTenant, applyTaskEvent]
   );
 
+  /** 승인 카드 응답: 사용자 말풍선으로 남기고 대기 중인 작업을 재개한다. */
+  const respondToConfirmation = useCallback(
+    (approved: boolean) => sendMessage(approved ? "승인할게요" : "취소할게요", { confirmation: { approved } }),
+    [sendMessage],
+  );
 
   return {
     rooms,
@@ -1405,6 +1608,8 @@ export function useAgentStream() {
     clearHistory,
     stopGeneration,
     sendMessage,
+    respondToConfirmation,
+    useTaskRuntime: USE_TASK_RUNTIME,
     clientTenant,
     clientContext,
     aiState,

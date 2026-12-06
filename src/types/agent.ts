@@ -80,11 +80,13 @@ export interface ClientActionInstruction {
   action_id: string;
   session_id?: string;
   auth_domain: "LIBRARY" | "PORTAL" | "LMS" | "DORM" | "STARINU" | "NONE";
-  protocol: "HTTP_REST" | "NEXACRO_SSV" | "BROWSER_SNAPSHOT";
+  protocol: "HTTP_REST" | "NEXACRO_SSV" | "BROWSER_SNAPSHOT" | "BROWSER_ACTION";
   action_type?: "READ" | "QUERY" | "MUTATION" | "DOWNLOAD" | "BROWSE";
   requires_confirmation?: boolean;
   ui_label?: string;
   browse_goal?: string;
+  /** 서버 request_confirmation 단계에서 이미 사용자가 승인한 변경 작업 */
+  user_confirmed?: boolean;
   request: ClientActionRequest;
   extraction_rules?: Record<string, any>;
 }
@@ -115,6 +117,38 @@ export interface TimelineItem {
   timestamp: number;
 }
 
+// ---------------------------------------------------------------------------
+// Agent Task Runtime (멀티턴 작업: 되묻기 / 승인 / 계획)
+// ---------------------------------------------------------------------------
+
+export type AgentTaskStatus =
+  | "running"
+  | "awaiting_user"
+  | "awaiting_confirmation"
+  | "awaiting_action"
+  | "completed"
+  | "failed";
+
+export interface AskUserPayload {
+  question: string;
+  options: string[];
+  allow_free_text: boolean;
+}
+
+export interface ConfirmationPayload {
+  confirmation_id: string;
+  title: string;
+  summary: string;
+  details: { label: string; value: string }[];
+  confirm_label: string;
+  cancel_label: string;
+}
+
+export interface PlanItem {
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
 export interface ChatMessage {
   id: string;
   role: Role;
@@ -127,6 +161,13 @@ export interface ChatMessage {
   thinking?: string;
   toolStatuses?: AgentToolStatus[];
   timeline?: TimelineItem[];
+  /** 에이전트가 이 답변에서 사용자에게 되물은 질문 */
+  ask?: AskUserPayload;
+  /** 실행 전 승인 요청과 처리 결과 */
+  confirmation?: ConfirmationPayload;
+  confirmationState?: "pending" | "approved" | "rejected";
+  /** 여러 단계 작업의 할 일 목록 */
+  plan?: PlanItem[];
 }
 
 export interface ChatRoom {
@@ -134,6 +175,9 @@ export interface ChatRoom {
   title: string;
   createdAt: number;
   messages: ChatMessage[];
+  /** 서버 Agent Task ID (task 런타임 사용 시) */
+  taskId?: string;
+  taskStatus?: AgentTaskStatus;
 }
 
 export type AIState = 'closed' | 'listening' | 'recognized' | 'thinking' | 'answering' | 'expanded';

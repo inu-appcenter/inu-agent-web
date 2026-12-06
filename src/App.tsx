@@ -26,6 +26,7 @@ export default function App() {
     clearHistory,
     stopGeneration,
     sendMessage,
+    respondToConfirmation,
     clientTenant,
     aiState,
     setAiState,
@@ -154,6 +155,7 @@ export default function App() {
           recognizedText={recognizedText || lastUserMessage?.content || ""}
           setRecognizedText={setRecognizedText}
           onSendMessage={sendMessage}
+          onConfirmTask={respondToConfirmation}
           onClose={() => setAiState("closed")}
           onExpand={() => setAiState("expanded")}
           onCollapse={() => setAiState("answering")}
@@ -269,6 +271,8 @@ export default function App() {
                     key={msg.id}
                     message={msg}
                     lastUserQuery={lastUserQuery}
+                    isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
+                    onConfirmTask={respondToConfirmation}
                     onRetry={(q) => {
                       const queryToSend = q || lastUserQuery;
                       if (queryToSend) {

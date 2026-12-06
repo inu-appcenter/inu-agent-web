@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { ChatMessage } from "../../types/agent";
 import { CardRenderer } from "../cards/CardRenderer";
+import { AskUserBlock, ConfirmationBlock, PlanBlock } from "./AgentTaskBlocks";
 import LoadingAnimation from "../../assets/횃불이ai로딩애니메이션.gif";
 import { handleAppNavigation, resolveWebHref } from "../../utils/navigation";
 
@@ -32,6 +33,10 @@ interface MessageBubbleProps {
   onConfirmAction?: (payload: Record<string, any>) => void;
   onRetry?: (query?: string) => void;
   lastUserQuery?: string;
+  /** 이 메시지가 대화의 마지막 답변이라 되묻기/승인에 응답할 수 있는지 */
+  isTaskActive?: boolean;
+  /** 승인 카드 응답 (Agent Task 런타임) */
+  onConfirmTask?: (approved: boolean) => void;
 }
 
 /**
@@ -274,6 +279,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onConfirmAction,
   onRetry,
   lastUserQuery,
+  isTaskActive = false,
+  onConfirmTask,
 }) => {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -547,6 +554,24 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   <span className="inline-block w-1.5 h-4 ml-1 bg-[#0061ff] animate-pulse align-middle" />
                 )}
               </div>
+            )}
+
+            {/* 2-1. Agent Task: 계획 / 되묻기 / 실행 승인 */}
+            {message.plan && message.plan.length > 0 && <PlanBlock plan={message.plan} />}
+            {message.ask && (
+              <AskUserBlock
+                ask={message.ask}
+                active={isTaskActive && !message.isStreaming}
+                onAnswer={onChipClick}
+              />
+            )}
+            {message.confirmation && (
+              <ConfirmationBlock
+                confirmation={message.confirmation}
+                state={message.confirmationState || "pending"}
+                disabled={!isTaskActive || message.isStreaming}
+                onRespond={onConfirmTask}
+              />
             )}
 
             {/* 3. Generative Cards rendering */}
