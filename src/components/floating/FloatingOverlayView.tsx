@@ -13,6 +13,7 @@ interface FloatingOverlayViewProps {
   recognizedText: string;
   setRecognizedText: (text: string) => void;
   onSendMessage: (text: string) => void;
+  onConfirmTask?: (approved: boolean) => void;
   onClose: () => void;
   onExpand: () => void;
   onCollapse: () => void;
@@ -26,6 +27,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   currentMessage,
   setRecognizedText,
   onSendMessage,
+  onConfirmTask,
   onClose,
   onExpand,
   onCollapse,
@@ -213,6 +215,8 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
                     onRetry={(q) => handleRetryAction(q, lastUserQuery)}
                     onChipClick={handleChipClickAction}
                     onConfirmAction={handleConfirmPayloadAction}
+                    isTaskActive={idx === messages.length - 1 && !msg.isStreaming}
+                    onConfirmTask={onConfirmTask}
                   />
                 </div>
               );
