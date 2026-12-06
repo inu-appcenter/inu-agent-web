@@ -22,18 +22,49 @@ const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
 /**
- * Agent Task 런타임 사용 여부.
- * VITE_AGENT_RUNTIME=task 또는 URL ?runtime=task 이면 /api/v1/agent/* (멀티턴 작업: 되묻기·승인·계획)를 사용하고,
- * 그 외에는 기존 /api/v1/chat/* 흐름을 그대로 사용한다.
+ * Agent Task 런타임 사용 여부 (기본값: 사용).
+ * /api/v1/agent/* 로 멀티턴 작업(되묻기·승인·계획·브라우저 조작)을 수행한다.
+ * URL ?runtime=legacy 또는 VITE_AGENT_RUNTIME=legacy 이면 기존 /api/v1/chat/* 흐름을 쓴다.
  */
 const USE_TASK_RUNTIME = (() => {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get("runtime");
-    return (fromUrl || import.meta.env.VITE_AGENT_RUNTIME || "") === "task";
+    return (fromUrl || import.meta.env.VITE_AGENT_RUNTIME || "task") !== "legacy";
   } catch {
-    return false;
+    return true;
   }
 })();
+
+/** 브라우저 조작(BROWSER_ACTION) 한 번에 허용하는 시간: 페이지 이동 + 포털 자동 로그인까지 */
+const BROWSER_ACTION_TIMEOUT_MS = 90_000;
+
+/** 단말기 브라우저 조작 상태 문구 */
+function browserActionStatusTitle(action: ClientActionInstruction): string {
+  const body = (action.request?.body || {}) as { op?: string };
+  let host = "학교 사이트";
+  try {
+    host = new URL(action.request.url).hostname.replace(/\.inu\.ac\.kr$/, "") || host;
+  } catch {
+    // 무시
+  }
+  const site =
+    host === "starinu" ? "STARinU" : host === "portal" || host === "erp" ? "포털" : host === "lms" ? "이러닝"
+      : host === "lib" ? "도서관" : host === "job" ? "취업경력개발원" : host === "www" ? "학교 홈페이지" : host;
+  switch (body.op) {
+    case "open":
+      return `${site} 페이지를 여는 중입니다...`;
+    case "click":
+      return `${site} 화면에서 항목을 누르는 중입니다...`;
+    case "type":
+      return `${site} 화면에 입력하는 중입니다...`;
+    case "select":
+      return `${site} 화면에서 항목을 고르는 중입니다...`;
+    case "back":
+      return `${site} 이전 페이지로 돌아가는 중입니다...`;
+    default:
+      return `${site}에서 작업 중입니다...`;
+  }
+}
 
 const generateUUID = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -183,6 +214,27 @@ export function useAgentStream() {
   >(new Map());
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
+  const extensionCapabilitiesRef = useRef<string[]>([]);
+  useEffect(() => {
+    // 확장 프로그램 기능 확인 (구버전 확장은 capabilities가 없어 서버가 링크 이동만 하는 모드로 동작)
+    const probe = () => {
+      if (!isExtensionAgentEnvironment()) return;
+      void agentWebBridge
+        .sendAction("getExtensionStatus", null, 4000)
+        .then((res) => {
+          const caps = (res?.data as { capabilities?: unknown } | undefined)?.capabilities;
+          extensionCapabilitiesRef.current = Array.isArray(caps) ? caps.map(String) : [];
+        })
+        .catch(() => undefined);
+    };
+    probe();
+    window.addEventListener("inuCampusExtensionReady", probe);
+    window.addEventListener("unidormExtensionReady", probe);
+    return () => {
+      window.removeEventListener("inuCampusExtensionReady", probe);
+      window.removeEventListener("unidormExtensionReady", probe);
+    };
+  }, []);
   const roomsRef = useRef<ChatRoom[]>(rooms);
   useEffect(() => {
     currentRoomIdRef.current = currentRoomId;
@@ -393,9 +445,12 @@ export function useAgentStream() {
         msgId: targetMsgId,
       });
 
+      const isBrowserAction = action.protocol === "BROWSER_ACTION";
       const isBrowse =
         action.protocol === "BROWSER_SNAPSHOT" || action.action_type === "BROWSE";
-      const statusTitle = isBrowse
+      const statusTitle = isBrowserAction
+        ? browserActionStatusTitle(action)
+        : isBrowse
         ? action.auth_domain === "STARINU"
           ? "STARinU 페이지를 백그라운드에서 탐색 중입니다..."
           : "인천대학교 페이지를 백그라운드에서 탐색 중입니다..."
@@ -483,7 +538,11 @@ export function useAgentStream() {
         );
       } else if (hasExtension) {
         void agentWebBridge
-          .sendAction("executeAgentAction", { instruction: action }, 45000)
+          .sendAction(
+            "executeAgentAction",
+            { instruction: action },
+            isBrowserAction ? BROWSER_ACTION_TIMEOUT_MS : 45000,
+          )
           .then((extRes) => {
             window.dispatchEvent(
               new CustomEvent("intipAgentResult", {
@@ -1154,6 +1213,9 @@ export function useAgentStream() {
         ...(clientContextRef.current || {}),
         isApp: Boolean(clientContextRef.current?.isApp ?? isMobileAppEnvironment()),
         hasExtension: isExtensionAgentEnvironment(),
+        // 확장 프로그램이 숨은 창 브라우저 조작(클릭·입력)을 지원하는지
+        browserActions:
+          isExtensionAgentEnvironment() && extensionCapabilitiesRef.current.includes("browser_action"),
         hasActionRunner:
           Boolean(clientContextRef.current?.hasActionRunner) ||
           isLocalActionRunnerAvailable(),
@@ -1473,7 +1535,7 @@ export function useAgentStream() {
                       })
                     );
                   }
-                }, 50000);
+                }, action.protocol === "BROWSER_ACTION" ? BROWSER_ACTION_TIMEOUT_MS + 5000 : 50000);
               } else if (event.event_type === "DONE") {
                 if (!hasPendingActionRef.current) {
                   setIsLoading(false);
