@@ -1,0 +1,101 @@
+/* 자동 생성 파일. 직접 고치지 말고 scripts/generate-theme.mjs를 실행한다.
+   값은 "R G B" 형식이라 rgb(var(--md-primary) / 0.12)처럼 투명도를 붙여 쓴다. */
+
+:root {
+  /* 학교 심벌 색 원본. 테마와 상관없이 고정. 로고·마스코트처럼 정체성을 드러내는 곳에만 쓴다. */
+  --inu-blue: 1 73 155;
+  --inu-yellow: 253 175 23;
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --md-primary: 1 73 155;
+  --md-on-primary: 255 255 255;
+  --md-primary-container: 215 226 255;
+  --md-on-primary-container: 0 68 146;
+  --md-secondary: 88 94 110;
+  --md-on-secondary: 255 255 255;
+  --md-secondary-container: 220 226 245;
+  --md-on-secondary-container: 64 71 86;
+  --md-tertiary: 128 86 0;
+  --md-on-tertiary: 255 255 255;
+  --md-tertiary-container: 255 221 176;
+  --md-on-tertiary-container: 97 64 0;
+  --md-error: 186 26 26;
+  --md-on-error: 255 255 255;
+  --md-error-container: 255 218 214;
+  --md-on-error-container: 147 0 10;
+  --md-surface: 250 249 253;
+  --md-on-surface: 27 27 31;
+  --md-surface-variant: 225 226 236;
+  --md-on-surface-variant: 68 71 79;
+  --md-surface-dim: 219 217 221;
+  --md-surface-bright: 250 249 253;
+  --md-surface-container-lowest: 255 255 255;
+  --md-surface-container-low: 245 243 247;
+  --md-surface-container: 239 237 241;
+  --md-surface-container-high: 233 231 236;
+  --md-surface-container-highest: 227 226 230;
+  --md-outline: 116 119 127;
+  --md-outline-variant: 196 198 208;
+  --md-inverse-surface: 47 48 51;
+  --md-inverse-on-surface: 242 240 244;
+  --md-inverse-primary: 172 199 255;
+  --md-scrim: 0 0 0;
+  --md-shadow: 0 0 0;
+  --md-primary-fixed: 215 226 255;
+  --md-primary-fixed-dim: 172 199 255;
+  --md-on-primary-fixed: 0 26 64;
+  --md-on-primary-fixed-variant: 0 68 146;
+  --md-tertiary-fixed: 255 221 176;
+  --md-tertiary-fixed-dim: 255 186 71;
+  --md-on-tertiary-fixed: 40 24 0;
+  --md-on-tertiary-fixed-variant: 97 64 0;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --md-primary: 172 199 255;
+  --md-on-primary: 0 47 104;
+  --md-primary-container: 0 68 146;
+  --md-on-primary-container: 215 226 255;
+  --md-secondary: 192 198 217;
+  --md-on-secondary: 42 48 63;
+  --md-secondary-container: 64 71 86;
+  --md-on-secondary-container: 220 226 245;
+  --md-tertiary: 255 186 71;
+  --md-on-tertiary: 68 44 0;
+  --md-tertiary-container: 97 64 0;
+  --md-on-tertiary-container: 255 221 176;
+  --md-error: 255 180 171;
+  --md-on-error: 105 0 5;
+  --md-error-container: 147 0 10;
+  --md-on-error-container: 255 218 214;
+  --md-surface: 18 19 22;
+  --md-on-surface: 227 226 230;
+  --md-surface-variant: 68 71 79;
+  --md-on-surface-variant: 196 198 208;
+  --md-surface-dim: 18 19 22;
+  --md-surface-bright: 56 57 60;
+  --md-surface-container-lowest: 13 14 17;
+  --md-surface-container-low: 27 27 31;
+  --md-surface-container: 31 31 35;
+  --md-surface-container-high: 41 42 45;
+  --md-surface-container-highest: 52 53 56;
+  --md-outline: 142 144 153;
+  --md-outline-variant: 68 71 79;
+  --md-inverse-surface: 227 226 230;
+  --md-inverse-on-surface: 47 48 51;
+  --md-inverse-primary: 38 92 175;
+  --md-scrim: 0 0 0;
+  --md-shadow: 0 0 0;
+  --md-primary-fixed: 215 226 255;
+  --md-primary-fixed-dim: 172 199 255;
+  --md-on-primary-fixed: 0 26 64;
+  --md-on-primary-fixed-variant: 0 68 146;
+  --md-tertiary-fixed: 255 221 176;
+  --md-tertiary-fixed-dim: 255 186 71;
+  --md-on-tertiary-fixed: 40 24 0;
+  --md-on-tertiary-fixed-variant: 97 64 0;
+}

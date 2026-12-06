@@ -24,7 +24,7 @@ export const CardRenderer: React.FC<Props> = ({
   if (!cards || cards.length === 0) return null;
 
   return (
-    <div className="w-full space-y-3 my-3">
+    <div className="flex w-full flex-col gap-3">
       {cards.map((card, idx) => {
         switch (card.card_type) {
           case "METRIC_CARD":

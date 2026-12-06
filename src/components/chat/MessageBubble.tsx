@@ -4,27 +4,31 @@ import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import {
-  Copy,
-  Check,
   AlertCircle,
-  Minus,
-  Sparkles,
-  GraduationCap,
   BookOpen,
-  Library,
-  Utensils,
   Bus,
-  Bell,
   Calendar,
-  Phone,
+  Check,
+  ChevronDown,
   Compass,
+  Copy,
   Cpu,
+  GraduationCap,
+  Library,
+  Megaphone,
+  Minus,
+  Phone,
+  Utensils,
 } from "lucide-react";
-import { ChatMessage } from "../../types/agent";
+import { ChatMessage, TimelineItem } from "../../types/agent";
 import { CardRenderer } from "../cards/CardRenderer";
 import { AskUserBlock, ConfirmationBlock, PlanBlock } from "./AgentTaskBlocks";
 import LoadingAnimation from "../../assets/횃불이ai로딩애니메이션.gif";
 import { handleAppNavigation, resolveWebHref } from "../../utils/navigation";
+import { IconButton } from "../m3/IconButton";
+import { cn } from "../m3/cn";
+import { useSnackbar } from "../m3/Snackbar";
+
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -200,76 +204,127 @@ const renderLinkText = (children: React.ReactNode, href?: string): React.ReactNo
   return children;
 };
 
+const TOOL_ICONS: Record<string, React.FC<{ className?: string }>> = {
+  PORTAL: GraduationCap,
+  LMS: BookOpen,
+  LIBRARY: Library,
+  CAFETERIA: Utensils,
+  BUS: Bus,
+  NOTICE: Megaphone,
+  SCHEDULE: Calendar,
+  DIRECTORY: Phone,
+  INU_AI_KNOWLEDGE: Compass,
+};
 
+type StepState = "running" | "done" | "empty" | "failed";
 
-/**
- * 도구 카테고리에 맞는 담백한 아이콘 반환 (Gemini 연동 스타일)
- */
-const getToolIcon = (category: string) => {
-  switch (category) {
-    case "PORTAL":
-      return <GraduationCap size={13} className="text-blue-600" />;
-    case "LMS":
-      return <BookOpen size={13} className="text-indigo-600" />;
-    case "LIBRARY":
-      return <Library size={13} className="text-sky-600" />;
-    case "CAFETERIA":
-      return <Utensils size={13} className="text-amber-600" />;
-    case "BUS":
-      return <Bus size={13} className="text-emerald-600" />;
-    case "NOTICE":
-      return <Bell size={13} className="text-purple-600" />;
-    case "SCHEDULE":
-      return <Calendar size={13} className="text-teal-600" />;
-    case "DIRECTORY":
-      return <Phone size={13} className="text-cyan-600" />;
-    case "INU_AI_KNOWLEDGE":
-      return <Compass size={13} className="text-blue-500" />;
-    default:
-      return <Cpu size={13} className="text-slate-500" />;
-  }
+const stepState = (state?: string, text?: string): StepState => {
+  if (state === "running") return "running";
+  if (state === "failed" || text?.includes("실패") || text?.includes("오류")) return "failed";
+  if (text?.includes("결과 없음")) return "empty";
+  return "done";
+};
+
+const StepIcon: React.FC<{ state: StepState }> = ({ state }) => {
+  if (state === "running")
+    return (
+      <span className="flex h-4 w-4 items-center justify-center" aria-label="확인 중">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+      </span>
+    );
+  if (state === "failed") return <AlertCircle className="h-4 w-4 text-error" aria-label="실패" />;
+  if (state === "empty") return <Minus className="h-4 w-4 text-on-surface-variant" aria-label="결과 없음" />;
+  return <Check className="h-4 w-4 text-primary" aria-label="완료" />;
+};
+
+/** 생각과 도구 호출을 시간 순서대로 합친 목록. 예전 메시지는 toolStatuses·thinking만 있다. */
+const traceOf = (message: ChatMessage): TimelineItem[] => {
+  if (message.timeline && message.timeline.length > 0) return message.timeline;
+  const items: TimelineItem[] = (message.toolStatuses ?? []).map((t) => ({
+    id: t.id,
+    type: "tool",
+    text: t.title,
+    category: t.category,
+    state: t.state,
+    timestamp: 0,
+  }));
+  if (message.thinking) items.push({ id: "thinking", type: "thinking", text: message.thinking, timestamp: 0 });
+  return items;
 };
 
 /**
- * 3단계 시스템 상태(확인 완료, 결과 없음, 조회 실패)에 맞춘 뱃지 아이콘 렌더링
+ * 답변을 만드는 동안 무엇을 확인하고 있는지 보여 준다.
+ * 답이 오기 시작하면 한 줄 요약으로 접고, 눌러서 다시 펼칠 수 있다.
  */
-const renderStatusBadge = (state?: string, text?: string) => {
-  if (state === "running") {
-    return (
-      <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse flex-shrink-0" />
-    );
-  }
-  const isFailed = state === "failed" || text?.includes("실패") || text?.includes("오류");
-  if (isFailed) {
-    return (
-      <AlertCircle
-        size={12}
-        className="text-rose-500 stroke-[2.5] flex-shrink-0"
-      />
-    );
-  }
-  const isEmpty = text?.includes("결과 없음");
-  if (isEmpty) {
-    return (
-      <Minus
-        size={12}
-        className="text-slate-400 stroke-[2.5] flex-shrink-0"
-      />
-    );
-  }
+const WorkTrace: React.FC<{ message: ChatMessage; answering: boolean }> = ({ message, answering }) => {
+  const items = traceOf(message);
+  const [open, setOpen] = useState(false);
+  const waiting = Boolean(message.isStreaming) && !answering;
+  const tools = items.filter((i) => i.type === "tool");
+  const failed = tools.some((t) => stepState(t.state, t.text) === "failed");
+
+  if (!waiting && items.length === 0) return null;
+
+  const expanded = waiting || open;
+  const summary = failed
+    ? "일부 정보를 확인하지 못했어요"
+    : tools.length > 0
+      ? `${tools.length}곳에서 확인했어요`
+      : "생각 과정 보기";
+
   return (
-    <Check
-      size={12}
-      className="text-emerald-600 stroke-[2.5] flex-shrink-0"
-    />
+    <div className="mb-3">
+      {waiting ? (
+        <div className="flex items-center gap-2 text-label-lg text-on-surface-variant">
+          <img src={LoadingAnimation} alt="" className="h-8 w-8 object-contain" />
+          <span aria-live="polite">답을 찾고 있어요</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={cn(
+            "state-layer -ml-3 flex h-10 items-center gap-1.5 rounded-full px-3 text-label-lg",
+            failed ? "text-error" : "text-on-surface-variant",
+          )}
+        >
+          {summary}
+          <ChevronDown
+            className={cn("h-[18px] w-[18px] transition-transform duration-short-4 ease-standard", open && "rotate-180")}
+          />
+        </button>
+      )}
+
+      {expanded && items.length > 0 && (
+        <ol className="ml-1 mt-2 space-y-2 border-l-2 border-outline-variant pl-4">
+          {items.map((item) =>
+            item.type === "thinking" ? (
+              <li key={item.id} className="animate-fade-in whitespace-pre-line text-body-md text-on-surface-variant">
+                {item.text}
+              </li>
+            ) : (
+              <ToolStep key={item.id} item={item} />
+            ),
+          )}
+        </ol>
+      )}
+    </div>
   );
 };
 
-const getStatusTextColor = (state?: string, text?: string) => {
-  if (state === "running") return "text-slate-700";
-  if (state === "failed" || text?.includes("실패") || text?.includes("오류")) return "text-rose-600";
-  if (text?.includes("결과 없음")) return "text-slate-500";
-  return "text-slate-700";
+const ToolStep: React.FC<{ item: TimelineItem }> = ({ item }) => {
+  const Icon = TOOL_ICONS[item.category || ""] ?? Cpu;
+  const state = stepState(item.state, item.text);
+  return (
+    <li className="flex animate-fade-in items-center gap-2 text-body-md">
+      <Icon className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden />
+      <span className={cn("min-w-0 flex-1 truncate", state === "failed" ? "text-error" : "text-on-surface")}>
+        {item.text}
+      </span>
+      <StepIcon state={state} />
+    </li>
+  );
 };
 
 const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
@@ -284,8 +339,19 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 }) => {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
+  const snackbar = useSnackbar();
 
-  // Extract [CHIPS: ...] from assistant response
+  if (isUser) {
+    return (
+      <div id={`msg-${message.id}`} className="mb-8 flex w-full justify-end">
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-[20px] rounded-br-shape-xs bg-primary-container px-4 py-2.5 text-body-lg text-on-primary-container [word-break:keep-all] medium:max-w-[70%]">
+          {message.content}
+        </div>
+      </div>
+    );
+  }
+
+  // 답변 끝의 [CHIPS: a, b] 를 이어서 물어볼 질문으로 뺀다
   const rawContent = message.content || "";
   let cleanContent = rawContent;
   let chips: string[] = [];
@@ -299,333 +365,113 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       .filter(Boolean);
   }
 
-  const hasAcademicInfoCard = message.cards?.some(
-    (c) => "type" in c && c.type === "ACADEMIC_INFO"
-  );
-  const hasPortalAuthCard = message.cards?.some(
-    (c) => "type" in c && c.type === "PORTAL_AUTH_REQUIRED"
-  );
+  const hasAcademicInfoCard = message.cards?.some((c) => "type" in c && c.type === "ACADEMIC_INFO");
+  const hasPortalAuthCard = message.cards?.some((c) => "type" in c && c.type === "PORTAL_AUTH_REQUIRED");
   if (hasAcademicInfoCard && !hasPortalAuthCard) {
-    chips = chips.filter(
-      (c) => !c.includes("포털 계정 연동") && !c.includes("포털 연동")
-    );
+    chips = chips.filter((c) => !c.includes("포털 계정 연동") && !c.includes("포털 연동"));
   }
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(cleanContent);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(cleanContent);
+      setCopied(true);
+      snackbar({ message: "답변을 복사했어요" });
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      snackbar({ message: "복사하지 못했어요. 글자를 길게 눌러 직접 복사해 주세요." });
+    }
   };
 
   const processedContent = preprocessMarkdown(cleanContent);
 
-  const hasTimeline =
-    !isUser &&
-    ((message.timeline && message.timeline.length > 0) ||
-      (message.toolStatuses && message.toolStatuses.length > 0) ||
-      message.thinking ||
-      (message.isStreaming && !cleanContent));
-
   return (
-    <div
-      id={`msg-${message.id}`}
-      className={`w-full max-w-[800px] flex gap-3 mb-6 ${
-        isUser ? "justify-end" : "justify-start"
-      }`}
-    >
-      {/* 사용자 메시지는 우측 말풍선, AI 메시지는 좌측 프로필 없이 넓게 시작 */}
-      <div
-        className={`flex flex-col ${
-          isUser ? "items-end max-w-[85%]" : "items-start w-full max-w-full"
-        }`}
-      >
-        {isUser ? (
-          <div className="py-2.5 px-5 rounded-[18px] bg-[#0061ff] text-white text-[15px] font-medium leading-relaxed shadow-sm word-break keep-all">
-            {message.content}
-          </div>
-        ) : (
-          <div className="w-full text-slate-800 text-[15px] leading-relaxed">
-            {/* 1. Gemini 스타일 담백한 실시간 생각 및 도구 연계 타임라인 */}
-            {hasTimeline && (
-              <div className="mb-3.5 flex items-start gap-2.5 p-2.5 rounded-2xl bg-white/60 border border-slate-200/60 shadow-2xs backdrop-blur-xs animate-fade-in">
-                {/* 횃불이 로딩 애니메이션 GIF (스트리밍 중이고 답변 텍스트 생성 전일 때 표시) */}
-                {message.isStreaming && !cleanContent && (
-                  <img
-                    src={LoadingAnimation}
-                    alt="진행 중..."
-                    className="w-7 h-7 object-contain mt-0.5 flex-shrink-0"
-                  />
-                )}
+    <article id={`msg-${message.id}`} aria-label="챗불이 에이전트 답변" className="mb-8 w-full">
+      <WorkTrace message={message} answering={Boolean(cleanContent)} />
 
-                <div className="flex-1 flex flex-col gap-1 min-w-0">
-                  {/* 시간 순서대로 렌더링되는 통합 타임라인 (생각 -> 도구 -> 완료 -> 생각) */}
-                  {message.timeline && message.timeline.length > 0 ? (
-                    message.timeline.map((item) => {
-                      if (item.type === "thinking") {
-                        return (
-                          <div
-                            key={item.id}
-                            className="text-[12.5px] leading-relaxed text-slate-500 font-normal whitespace-pre-line break-words animate-fade-in py-0.5"
-                          >
-                            {item.text}
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={item.id}
-                          className={`flex items-center gap-2 text-xs ${getStatusTextColor(item.state, item.text)} animate-fade-in py-0.5`}
-                        >
-                          <div className="w-5 h-5 rounded-md bg-white border border-slate-200/90 flex items-center justify-center flex-shrink-0 shadow-2xs">
-                            {getToolIcon(item.category || "SYSTEM")}
-                          </div>
-                          <span className="font-medium tracking-tight truncate">
-                            {item.text}
-                          </span>
-                          {renderStatusBadge(item.state, item.text)}
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <>
-                      {/* Fallback for legacy messages without timeline */}
-                      {message.toolStatuses?.map((tool) => (
-                        <div
-                          key={tool.id}
-                          className={`flex items-center gap-2 text-xs ${getStatusTextColor(tool.state, tool.title)} animate-fade-in py-0.5`}
-                        >
-                          <div className="w-5 h-5 rounded-md bg-white border border-slate-200/90 flex items-center justify-center flex-shrink-0 shadow-2xs">
-                            {getToolIcon(tool.category)}
-                          </div>
-                          <span className="font-medium tracking-tight truncate">
-                            {tool.title}
-                          </span>
-                          {renderStatusBadge(tool.state, tool.title)}
-                        </div>
-                      ))}
-                      {message.thinking && (
-                        <div className="text-[12.5px] leading-relaxed text-slate-500 font-normal whitespace-pre-line break-words animate-fade-in py-0.5">
-                          {message.thinking}
-                        </div>
-                      )}
-                    </>
-                  )}
+      {cleanContent && (
+        <div className="chat-markdown w-full">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkBreaks]}
+            components={{
+              table: ({ node: _node, children, ...props }: any) => (
+                <div className="table-scroll">
+                  <table {...props}>{children}</table>
                 </div>
-              </div>
-            )}
-
-            {/* 2. UNIDORM 마크다운 엔진 & 깜빡임 없는 스트리밍 / 정밀 표 디자인 렌더링 */}
-            {cleanContent && (
-              <div className="chat-markdown w-full">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkBreaks]}
-                  components={{
-                    p: ({ children }) => (
-                      <p className="my-1.5 leading-relaxed text-[15px] text-slate-800">
-                        {children}
-                      </p>
-                    ),
-                    li: ({ children }) => (
-                      <li className="leading-relaxed text-[14.5px] text-slate-800 mb-1">
-                        {children}
-                      </li>
-                    ),
-                    strong: ({ children }) => (
-                      <strong className="font-bold text-slate-900">
-                        {children}
-                      </strong>
-                    ),
-                    em: ({ children }) => (
-                      <em className="italic">
-                        {children}
-                      </em>
-                    ),
-                    h1: ({ children }) => (
-                      <h1 className="text-[1.25em] font-bold text-slate-900 mt-4 mb-2 first:mt-0 leading-snug">
-                        {children}
-                      </h1>
-                    ),
-                    h2: ({ children }) => (
-                      <h2 className="text-[1.15em] font-bold text-slate-800 mt-3.5 mb-1.5 first:mt-0 leading-snug">
-                        {children}
-                      </h2>
-                    ),
-                    h3: ({ children }) => (
-                      <h3 className="text-[1.05em] font-semibold text-slate-800 mt-3 mb-1.5 first:mt-0 leading-snug">
-                        {children}
-                      </h3>
-                    ),
-                    h4: ({ children }) => (
-                      <h4 className="text-sm font-semibold text-slate-700 mt-2.5 mb-1">
-                        {children}
-                      </h4>
-                    ),
-                    blockquote: ({ children }) => (
-                      <blockquote className="my-2.5 pl-3.5 py-2 border-l-[3.5px] border-[#0061ff] bg-blue-50/40 rounded-r-lg text-slate-700 text-[14px]">
-                        {children}
-                      </blockquote>
-                    ),
-                    table: ({ children, ...props }) => (
-                      <div className="overflow-x-auto my-3 rounded-xl border border-slate-200 bg-white shadow-2xs">
-                        <table {...props} className="w-full border-collapse text-[13.5px] text-left">
-                          {children}
-                        </table>
-                      </div>
-                    ),
-                    thead: ({ children, ...props }) => (
-                      <thead {...props} className="border-b border-slate-200">
-                        {children}
-                      </thead>
-                    ),
-                    th: ({ children, ...props }) => (
-                      <th
-                        {...props}
-                        className="bg-blue-50/80 text-slate-800 font-semibold px-3.5 py-2.5 border-r border-slate-200 last:border-r-0 text-xs sm:text-[13.5px]"
-                      >
-                        {children}
-                      </th>
-                    ),
-                    td: ({ children, ...props }) => (
-                      <td
-                        {...props}
-                        className="px-3.5 py-2.5 border-t border-r border-slate-200 last:border-r-0 text-slate-700 text-xs sm:text-[13px]"
-                      >
-                        {children}
-                      </td>
-                    ),
-                    tr: ({ children, ...props }) => (
-                      <tr
-                        {...props}
-                        className="even:bg-slate-50/40 hover:bg-blue-50/20 transition-colors"
-                      >
-                        {children}
-                      </tr>
-                    ),
-                    pre: ({ children, ...props }) => (
-                      <pre
-                        {...props}
-                        className="my-3 p-3.5 rounded-xl bg-slate-900 text-slate-100 text-[13px] font-mono overflow-x-auto shadow-xs"
-                      >
-                        {children}
-                      </pre>
-                    ),
-                    code: ({ inline, className, children, ...props }: any) => {
-                      const isInline = !className && !String(children).includes("\n");
-                      if (isInline) {
-                        return (
-                          <code
-                            {...props}
-                            className="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-[13px] font-mono border border-slate-200/60"
-                          >
-                            {children}
-                          </code>
-                        );
-                      }
-                      return (
-                        <code {...props} className={className}>
-                          {children}
-                        </code>
-                      );
-                    },
-                    a: ({ node, children, href, ...props }: any) => {
-                      if (!href || !href.trim()) return null;
-                      const linkContent = renderLinkText(children, href);
-                      return (
-                        <a
-                          {...props}
-                          href={resolveWebHref(href)}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            handleAppNavigation(href);
-                          }}
-                          className="text-[#0061ff] underline underline-offset-2 font-medium hover:text-blue-800 break-all cursor-pointer"
-                        >
-                          {linkContent}
-                        </a>
-                      );
-                    },
-                  }}
-                >
-                  {processedContent}
-                </ReactMarkdown>
-
-                {message.isStreaming && (
-                  <span className="inline-block w-1.5 h-4 ml-1 bg-[#0061ff] animate-pulse align-middle" />
-                )}
-              </div>
-            )}
-
-            {/* 2-1. Agent Task: 계획 / 되묻기 / 실행 승인 */}
-            {message.plan && message.plan.length > 0 && <PlanBlock plan={message.plan} />}
-            {message.ask && (
-              <AskUserBlock
-                ask={message.ask}
-                active={isTaskActive && !message.isStreaming}
-                onAnswer={onChipClick}
-              />
-            )}
-            {message.confirmation && (
-              <ConfirmationBlock
-                confirmation={message.confirmation}
-                state={message.confirmationState || "pending"}
-                disabled={!isTaskActive || message.isStreaming}
-                onRespond={onConfirmTask}
-              />
-            )}
-
-            {/* 3. Generative Cards rendering */}
-            {message.cards && message.cards.length > 0 && (
-              <div className="mt-3">
-                <CardRenderer
-                  cards={message.cards}
-                  onAction={onAction}
-                  onConfirmAction={onConfirmAction}
-                  onRetry={onRetry}
-                  lastUserQuery={lastUserQuery}
-                />
-              </div>
-            )}
-
-            {/* 4. Follow-up Suggested Action Chips */}
-            {chips.length > 0 && (
-              <div className="mt-4 pt-2 flex flex-wrap gap-2">
-                {chips.map((chip, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => onChipClick?.(chip)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/80 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200/90 hover:border-blue-300 text-xs font-medium shadow-2xs hover:shadow-xs transition-all cursor-pointer"
+              ),
+              a: ({ node: _node, children, href, ...props }: any) => {
+                if (!href || !href.trim()) return null;
+                return (
+                  <a
+                    {...props}
+                    href={resolveWebHref(href)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleAppNavigation(href);
+                    }}
                   >
-                    <Sparkles size={11} className="text-blue-500" />
+                    {renderLinkText(children, href)}
+                  </a>
+                );
+              },
+            }}
+          >
+            {processedContent}
+          </ReactMarkdown>
+          {message.isStreaming && <span className="animate-cursor" aria-hidden />}
+        </div>
+      )}
+
+      {message.plan && message.plan.length > 0 && <PlanBlock plan={message.plan} />}
+      {message.ask && (
+        <AskUserBlock ask={message.ask} active={isTaskActive && !message.isStreaming} onAnswer={onChipClick} />
+      )}
+      {message.confirmation && (
+        <ConfirmationBlock
+          confirmation={message.confirmation}
+          state={message.confirmationState || "pending"}
+          disabled={!isTaskActive || message.isStreaming}
+          onRespond={onConfirmTask}
+        />
+      )}
+
+      {message.cards && message.cards.length > 0 && (
+        <div className="mt-4">
+          <CardRenderer
+            cards={message.cards}
+            onAction={onAction}
+            onConfirmAction={onConfirmAction}
+            onRetry={onRetry}
+            lastUserQuery={lastUserQuery}
+          />
+        </div>
+      )}
+
+      {!message.isStreaming && (cleanContent || chips.length > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {cleanContent && (
+            <IconButton label={copied ? "복사됨" : "답변 복사"} size="sm" onClick={() => void handleCopy()} className="-ml-2">
+              {copied ? <Check className="h-5 w-5 text-primary" /> : <Copy className="h-5 w-5" />}
+            </IconButton>
+          )}
+          {chips.length > 0 && (
+            <ul aria-label="이어서 물어보기" className="flex basis-full flex-wrap gap-2 pt-1">
+              {chips.map((chip) => (
+                <li key={chip}>
+                  <button
+                    type="button"
+                    onClick={() => onChipClick?.(chip)}
+                    className="state-layer h-10 rounded-full border border-outline-variant px-4 text-label-lg text-on-surface"
+                  >
                     {chip}
                   </button>
-                ))}
-              </div>
-            )}
-
-            {/* 5. Bottom Actions: Copy Button */}
-            {!message.isStreaming && cleanContent && (
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  onClick={handleCopy}
-                  title="답변 복사"
-                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-white/60 transition-colors cursor-pointer"
-                >
-                  {copied ? (
-                    <Check size={12} className="text-emerald-500" />
-                  ) : (
-                    <Copy size={12} />
-                  )}
-                  <span>{copied ? "복사됨" : "복사"}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </article>
   );
 };
 
 export const MessageBubble = React.memo(MessageBubbleComponent);
-

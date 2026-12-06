@@ -1,15 +1,31 @@
-import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
-import { X } from "lucide-react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
+import { ArrowDown } from "lucide-react";
 import { useAgentStream } from "./hooks/useAgentStream";
 import { useExtensionSession } from "./hooks/useExtensionSession";
+import { useThemePreference } from "./hooks/useThemePreference";
+import { useWindowClass } from "./hooks/useWindowClass";
+import { useHistoryLayer } from "./hooks/useHistoryLayer";
 import { isMobileAppEnvironment } from "./utils/navigation";
-import { Sidebar } from "./components/layout/Sidebar";
-import { Header } from "./components/layout/Header";
-import { QuickPrompts } from "./components/chat/QuickPrompts";
+import { NavigationPanel } from "./components/layout/NavigationPanel";
+import { TopAppBar } from "./components/layout/TopAppBar";
+import { SettingsDialog } from "./components/layout/SettingsDialog";
+import { HomeScreen } from "./components/home/HomeScreen";
 import { MessageBubble } from "./components/chat/MessageBubble";
 import { ChatInput } from "./components/chat/ChatInput";
 import { FloatingOverlayView } from "./components/floating/FloatingOverlayView";
-import ellipse2 from "./assets/ellipse2.svg";
+import { useSnackbar } from "./components/m3/Snackbar";
+
+const NAV_COLLAPSED_KEY = "inu-agent-nav-collapsed";
+/** 이 거리보다 아래쪽 끝에서 멀어지면 "맨 아래로" 알약을 띄운다 */
+const NEAR_BOTTOM_PX = 240;
+
+function readNavCollapsed(): boolean {
+  try {
+    return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export default function App() {
   const {
@@ -18,135 +34,184 @@ export default function App() {
     currentRoomId,
     setCurrentRoomId,
     isLoading,
-    isSidebarOpen,
-    setIsSidebarOpen,
     createNewRoom,
     deleteRoom,
+    restoreRoom,
     updateRoomTitle,
     clearHistory,
     stopGeneration,
     sendMessage,
     respondToConfirmation,
-    clientTenant,
     aiState,
     setAiState,
     recognizedText,
     setRecognizedText,
   } = useAgentStream();
 
-  const [isPromptScrolled, setIsPromptScrolled] = useState(false);
+  const windowClass = useWindowClass();
+  const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
+  const showSnackbar = useSnackbar();
+
+  const [navCollapsed, setNavCollapsed] = useState(readNavCollapsed);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [nearBottom, setNearBottom] = useState(true);
+
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const prevMsgLengthRef = useRef(currentRoom.messages.length);
   const prevRoomIdRef = useRef<string | null>(null);
 
+  const isModalNav = windowClass !== "expanded";
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+
+  // 드로어와 설정은 history 한 칸씩. 안드로이드 뒤로가기로 닫힌다.
+  useHistoryLayer(isModalNav && drawerOpen, closeDrawer, "drawer");
+  useHistoryLayer(settingsOpen, closeSettings, "settings");
+
+  // 화면이 넓어져 드로어가 고정 패널이 되면 모달 상태를 정리한다
+  useEffect(() => {
+    if (!isModalNav) setDrawerOpen(false);
+  }, [isModalNav]);
+
+  // 스낵바가 본문 영역 가운데에 오도록 고정 패널 너비를 알려 준다
+  useEffect(() => {
+    const w = isModalNav ? 0 : navCollapsed ? 80 : 300;
+    document.documentElement.style.setProperty("--nav-w", `${w}px`);
+  }, [isModalNav, navCollapsed]);
+
+  const toggleNavCollapsed = () => {
+    setNavCollapsed((prev) => {
+      try {
+        localStorage.setItem(NAV_COLLAPSED_KEY, prev ? "0" : "1");
+      } catch {
+        // 저장이 안 돼도 지금 화면에는 적용된다
+      }
+      return !prev;
+    });
+  };
+
   const handleChatAreaScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const top = e.currentTarget.scrollTop;
-    if (top > 12) {
-      if (!isPromptScrolled) setIsPromptScrolled(true);
-    } else {
-      if (isPromptScrolled) setIsPromptScrolled(false);
-    }
+    const el = e.currentTarget;
+    setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX);
   };
 
   useLayoutEffect(() => {
-    // 대화방 전환 또는 초기 진입 시: 마지막 사용자 질문 말풍선 위치로 instant 스크롤 고정
+    // 대화방을 바꾸거나 처음 열 때: 마지막 질문이 화면 위쪽에 오도록 애니메이션 없이 맞춘다
     if (prevRoomIdRef.current !== currentRoomId) {
       prevRoomIdRef.current = currentRoomId;
       prevMsgLengthRef.current = currentRoom.messages.length;
 
       if (currentRoom.messages.length === 0) {
-        if (chatAreaRef.current) {
-          chatAreaRef.current.scrollTop = 0;
-        }
+        if (chatAreaRef.current) chatAreaRef.current.scrollTop = 0;
+        setNearBottom(true);
         return;
       }
 
-      // 마지막 사용자 질문 말풍선 찾기
       const lastUserMsg = [...currentRoom.messages].reverse().find((m) => m.role === "user");
 
       const scrollToLastQuestion = () => {
-        if (!chatAreaRef.current) return;
         const container = chatAreaRef.current;
+        if (!container) return;
         if (lastUserMsg) {
           const targetEl = document.getElementById(`msg-${lastUserMsg.id}`);
           if (targetEl) {
-            const containerRect = container.getBoundingClientRect();
-            const targetRect = targetEl.getBoundingClientRect();
-            const offset = targetRect.top - containerRect.top;
-            // 상단 여백 16px를 두고 마지막 질문 말풍선이 화면 상단에 즉시 맞춰지도록 스크롤
-            container.scrollTop = Math.max(0, container.scrollTop + offset - 16);
+            const offset = targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+            // 떠 있는 앱바 아래로 오도록 위쪽 여백을 둔다
+            container.scrollTop = Math.max(0, container.scrollTop + offset - 88);
             return;
           }
         }
         container.scrollTop = 0;
       };
 
-      // 렌더링 페인트 전 즉시 위치 설정 (애니메이션 없이 고정된 채 렌더링)
       scrollToLastQuestion();
-
-      // 브라우저 렌더링 파이프라인 레이아웃 지연 보정용 즉시 1회 재보정
-      const frameId = requestAnimationFrame(() => {
-        scrollToLastQuestion();
-      });
-
+      const frameId = requestAnimationFrame(scrollToLastQuestion);
       return () => cancelAnimationFrame(frameId);
     }
   }, [currentRoomId, currentRoom.messages]);
 
   useEffect(() => {
-    // 요구사항 8: 스트리밍 중 드래그다운되는 스크롤 동작 완전 제거
-    // 동일한 방 내에서 사용자가 새 질문을 보냈거나 새 메시지가 추가되었을 때 1회만 스크롤
-    if (prevRoomIdRef.current === currentRoomId) {
-      if (currentRoom.messages.length > prevMsgLengthRef.current) {
-        if (chatAreaRef.current) {
-          chatAreaRef.current.scrollTo({
-            top: chatAreaRef.current.scrollHeight,
-            behavior: "smooth",
-          });
-        }
-      }
+    // 같은 방에서 새 메시지가 추가될 때만 한 번 내린다. 스트리밍 중에는 끌어내리지 않는다.
+    if (prevRoomIdRef.current === currentRoomId && currentRoom.messages.length > prevMsgLengthRef.current) {
+      chatAreaRef.current?.scrollTo({ top: chatAreaRef.current.scrollHeight, behavior: "smooth" });
     }
     prevMsgLengthRef.current = currentRoom.messages.length;
   }, [currentRoom.messages.length, currentRoomId]);
 
+  const scrollToBottom = () =>
+    chatAreaRef.current?.scrollTo({ top: chatAreaRef.current.scrollHeight, behavior: "smooth" });
+
   const handleSelectRoom = (id: string) => {
     setCurrentRoomId(id);
-    if (window.innerWidth <= 768) setIsSidebarOpen(false);
+    setDrawerOpen(false);
   };
 
   const handleNewChat = () => {
     createNewRoom();
-    if (window.innerWidth <= 768) setIsSidebarOpen(false);
+    setDrawerOpen(false);
   };
+
+  const handleDeleteRoom = (id: string) => {
+    const index = rooms.findIndex((r) => r.id === id);
+    const room = rooms[index];
+    if (!room) return;
+    const wasCurrent = id === currentRoomId;
+    deleteRoom(id);
+    showSnackbar({
+      message: "대화를 삭제했어요",
+      actionLabel: "실행 취소",
+      onAction: () => restoreRoom(room, index, wasCurrent),
+    });
+  };
+
+  const handleClearHistory = () => {
+    clearHistory();
+    showSnackbar({ message: "모든 대화를 삭제했어요" });
+  };
+
+  const openSettings = () => {
+    setDrawerOpen(false);
+    setSettingsOpen(true);
+  };
+
+  const hasMessages = currentRoom.messages.length > 0;
+
+  // 대화가 시작되면 안내 화면 위치(?guide=)를 URL에서 지운다. 입력창으로 바로 물어본 경우도 포함.
+  useEffect(() => {
+    if (!hasMessages) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("guide")) return;
+    url.searchParams.delete("guide");
+    window.history.replaceState(window.history.state, "", url);
+  }, [hasMessages]);
 
   const isFloatingMode = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
-    return (
-      params.get("mode") === "floating" ||
-      (typeof window !== "undefined" && window.parent && window.parent !== window)
-    );
+    return params.get("mode") === "floating" || (window.parent && window.parent !== window);
   }, []);
 
   const showExtensionControls = useMemo(() => {
     if (isFloatingMode || isMobileAppEnvironment()) return false;
-    const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    return !isMobileBrowser;
+    return !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   }, [isFloatingMode]);
 
   const extensionSession = useExtensionSession(clearHistory);
+  const extension = showExtensionControls ? extensionSession : undefined;
 
-  const lastAssistantMessage = useMemo(() => {
-    return [...currentRoom.messages].reverse().find((m) => m.role === "assistant");
-  }, [currentRoom.messages]);
+  const lastAssistantMessage = useMemo(
+    () => [...currentRoom.messages].reverse().find((m) => m.role === "assistant"),
+    [currentRoom.messages],
+  );
+  const lastUserMessage = useMemo(
+    () => [...currentRoom.messages].reverse().find((m) => m.role === "user"),
+    [currentRoom.messages],
+  );
 
-  const lastUserMessage = useMemo(() => {
-    return [...currentRoom.messages].reverse().find((m) => m.role === "user");
-  }, [currentRoom.messages]);
-
-  // 플로팅 모드이고 아직 전체화면(expanded)으로 확장되지 않은 경우 플로팅 오버레이 뷰만 렌더링
+  // 플로팅 모드에서 아직 전체 화면으로 펼치지 않았으면 오버레이만 그린다
   if (isFloatingMode && aiState !== "expanded") {
     return (
-      <div className="fixed inset-0 w-full h-full bg-transparent overflow-hidden select-none">
+      <div className="fixed inset-0 h-full w-full select-none overflow-hidden bg-transparent">
         <FloatingOverlayView
           aiState={aiState}
           setAiState={setAiState}
@@ -160,105 +225,85 @@ export default function App() {
           onExpand={() => setAiState("expanded")}
           onCollapse={() => setAiState("answering")}
           onRetry={() => {
-            if (lastUserMessage?.content) {
-              sendMessage(lastUserMessage.content);
-            }
+            if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
           }}
         />
       </div>
     );
   }
 
+  const filledRoomCount = rooms.filter((r) => r.messages.length > 0).length;
+  const navProps = {
+    rooms,
+    currentRoomId,
+    onSelectRoom: handleSelectRoom,
+    onNewChat: handleNewChat,
+    onDeleteRoom: handleDeleteRoom,
+    onRenameRoom: updateRoomTitle,
+    onOpenSettings: openSettings,
+  };
+
   return (
-    <div className="flex fixed inset-0 h-[100dvh] bg-gradient-to-br from-[#f0f0ff] via-[#f7f8ff] to-[#fdfdff] font-sans antialiased overflow-hidden select-none">
-      {/* Floating Mode일 때 Expanded 상태 우상단 플로팅 X 버튼 */}
-      {isFloatingMode && (
-        <button
-          onClick={() => setAiState("closed")}
-          className="fixed top-2.5 right-3 z-50 p-2 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-[0_2px_8px_rgba(0,0,0,0.08)] text-slate-600 hover:text-slate-900 active:scale-95 transition-all cursor-pointer pointer-events-auto"
-          title="닫기"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      )}
-
-      {/* Mobile Drawer Overlay */}
-      {isSidebarOpen && (
-        <div
-          onClick={() => setIsSidebarOpen(false)}
-          className="fixed md:hidden inset-0 bg-black/30 backdrop-blur-xs z-40 transition-opacity"
+    <div className="fixed inset-0 flex h-[100dvh] overflow-hidden bg-surface text-on-surface">
+      {isModalNav ? (
+        <NavigationPanel variant="modal" open={drawerOpen} onClose={closeDrawer} {...navProps} />
+      ) : (
+        <NavigationPanel
+          variant={navCollapsed ? "rail" : "standard"}
+          onToggleCollapse={toggleNavCollapsed}
+          {...navProps}
         />
       )}
 
-      {/* Sidebar (Multi-Room History) */}
-      <Sidebar
-        isOpen={isSidebarOpen}
-        rooms={rooms}
-        currentRoomId={currentRoomId}
-        onSelectRoom={handleSelectRoom}
-        onNewChat={handleNewChat}
-        onDeleteRoom={deleteRoom}
-        onUpdateRoomTitle={updateRoomTitle}
-        onClearHistory={clearHistory}
-        onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-      />
-
-      {/* Main Chat Workspace */}
-      <main className="flex-1 flex flex-col relative overflow-hidden">
-        {/* Ambient Bottom Glowing Orb */}
-        <img
-          src={ellipse2}
-          alt=""
-          className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-[30%] w-[512px] max-w-[120vw] aspect-[512/549.5] pointer-events-none z-0 opacity-60"
-        />
-
-        {/* Top Header */}
-        <Header
-          isSidebarOpen={isSidebarOpen}
-          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TopAppBar
+          windowClass={windowClass}
+          title={hasMessages ? currentRoom.title || "새 대화" : null}
+          onOpenNav={() => setDrawerOpen(true)}
           onNewChat={handleNewChat}
-          clientTenant={clientTenant}
-          showExtensionControls={showExtensionControls}
-          extensionSession={extensionSession}
-          onOpenAuthModal={() => void extensionSession.openAuthModal()}
-          onUnlinkPortal={(alsoClear) => void extensionSession.unlinkPortal(alsoClear)}
+          onOpenSettings={openSettings}
+          extension={extension}
+          onCloseFloating={isFloatingMode ? () => setAiState("closed") : undefined}
         />
 
         {extensionSession.contextInvalidated && (
-          <div className="z-20 w-full px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
-            <span>
-              확장 프로그램이 업데이트되었습니다. 페이지를 새로고침하면 바로 이어서 이용할 수 있어요.
-            </span>
+          <div
+            role="status"
+            className="absolute inset-x-0 z-20 mx-auto flex w-[calc(100%-24px)] max-w-reading items-center gap-3 rounded-shape-lg bg-tertiary-container py-2 pl-4 pr-2 text-on-tertiary-container shadow-elev-1"
+            style={{ top: "calc(76px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))" }}
+          >
+            <span className="flex-1 text-body-md">확장 프로그램이 업데이트됐어요. 새로고침하면 이어서 쓸 수 있어요.</span>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="shrink-0 px-3 py-1 rounded-lg bg-amber-900 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer"
+              className="state-layer h-10 shrink-0 rounded-full px-4 text-label-lg"
             >
               새로고침
             </button>
           </div>
         )}
 
-        {/* Scrollable Chat Message Area */}
         <div
           ref={chatAreaRef}
+          data-scroll-root
           onScroll={handleChatAreaScroll}
           style={{
-            paddingBottom:
-              "calc(180px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
+            paddingTop: "calc(80px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))",
+            paddingBottom: "calc(var(--composer-h, 120px) + 24px)",
           }}
-          className="flex-1 w-full px-4 md:px-8 pt-2 md:pt-3 flex flex-col items-center z-10 overscroll-contain select-text custom-scrollbar overflow-y-auto"
+          className="flex w-full flex-1 select-text flex-col items-center overflow-y-auto overscroll-contain px-4 medium:px-6"
         >
-          {currentRoom.messages.length === 0 ? (
-            <div className="w-full max-w-3xl flex-1 flex flex-col items-center pt-1 pb-4 min-h-0">
-              <QuickPrompts
+          {!hasMessages ? (
+            // shrink-0: 화면을 채우되 내용이 길면 함께 늘어나야 스크롤 영역의 아래 여백(입력창 높이)이 적용된다
+            <div className="flex w-full max-w-reading flex-1 shrink-0 flex-col items-center">
+              <HomeScreen
                 key={currentRoomId}
                 onSelect={(prompt) => sendMessage(prompt)}
-                isScrolled={isPromptScrolled}
+                accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
               />
             </div>
           ) : (
-            <div className="w-full max-w-3xl flex flex-col items-center">
+            <div className="flex w-full max-w-reading flex-col items-center">
               {currentRoom.messages.map((msg, idx) => {
                 const prevUserMsg = currentRoom.messages
                   .slice(0, idx)
@@ -275,15 +320,13 @@ export default function App() {
                     onConfirmTask={respondToConfirmation}
                     onRetry={(q) => {
                       const queryToSend = q || lastUserQuery;
-                      if (queryToSend) {
-                        sendMessage(queryToSend);
-                      }
+                      if (queryToSend) sendMessage(queryToSend);
                     }}
                     onChipClick={(chip) => sendMessage(chip)}
                     onConfirmAction={(payload) => {
                       if (payload?.roomName) {
                         sendMessage(
-                          `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`
+                          `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`,
                         );
                       }
                     }}
@@ -294,21 +337,36 @@ export default function App() {
           )}
         </div>
 
-        {/* Floating Glow Chat Input Bar */}
+        {hasMessages && !nearBottom && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="surface-float snackbar-in state-layer absolute left-1/2 z-20 flex h-10 -translate-x-1/2 items-center gap-2 rounded-full px-4 text-label-lg text-primary shadow-elev-2"
+            style={{ bottom: "calc(var(--composer-h, 120px) + 4px)" }}
+          >
+            <ArrowDown className="h-4 w-4" />
+            {isLoading ? "새 답변" : "맨 아래로"}
+          </button>
+        )}
+
         <ChatInput
           onSendMessage={sendMessage}
           isLoading={isLoading}
           onStopGeneration={stopGeneration}
-          placeholder="챗불이에게 물어보기"
-          onLogoClick={
-            isFloatingMode
-              ? () => setAiState(aiState === "expanded" ? "answering" : "expanded")
-              : undefined
-          }
+          placeholder="챗불이 에이전트에게 물어보기"
+          onLogoClick={isFloatingMode ? () => setAiState(aiState === "expanded" ? "answering" : "expanded") : undefined}
         />
       </main>
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={closeSettings}
+        theme={themePreference}
+        onThemeChange={setThemePreference}
+        roomCount={filledRoomCount}
+        onClearHistory={handleClearHistory}
+        extension={extension}
+      />
     </div>
   );
 }
-
-

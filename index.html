@@ -3,12 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="rgb(250,249,253)" />
     <title>챗불이 에이전트 - 인천대학교 AI 캠퍼스 에이전트</title>
-    <!-- Pretendard Font CDN -->
-    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <script>
+      // 첫 페인트 전에 테마를 정해 깜빡임을 막는다. 키는 src/hooks/useThemePreference.ts와 같다.
+      (function () {
+        var pref = "system";
+        try {
+          var saved = localStorage.getItem("inu-agent-theme");
+          if (saved === "light" || saved === "dark") pref = saved;
+        } catch (e) {}
+        var dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   </head>
-  <body class="bg-transparent text-slate-900 font-sans antialiased selection:bg-blue-500 selection:text-white">
+  <!-- 플로팅 오버레이는 앱 화면 위에 투명하게 떠야 하므로 body 배경은 비워 두고 App 루트가 면 색을 칠한다 -->
+  <body class="bg-transparent text-on-surface font-sans antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
