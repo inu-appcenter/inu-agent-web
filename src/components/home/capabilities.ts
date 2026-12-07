@@ -5,9 +5,24 @@
 
 export type Requirement = "none" | "account" | "app";
 
+export type CategoryId = "academic" | "library" | "campus" | "community" | "automation";
+
+export interface CategoryMeta {
+  id: CategoryId;
+  label: string;
+}
+
+export const CATEGORIES: CategoryMeta[] = [
+  { id: "academic", label: "학사·포털" },
+  { id: "library", label: "도서관" },
+  { id: "campus", label: "캠퍼스 생활" },
+  { id: "community", label: "공지·비교과" },
+  { id: "automation", label: "알림·자동화" },
+];
+
 export const REQUIREMENT_LABEL: Record<Requirement, string> = {
   none: "바로 사용",
-  account: "학생 계정",
+  account: "계정 연동",
   app: "앱 알림",
 };
 
@@ -24,6 +39,7 @@ export interface CapabilityExample {
 
 export interface MultiTurnScenario {
   id: string;
+  category: CategoryId;
   title: string;
   summary: string;
   requires: Requirement;
@@ -33,16 +49,9 @@ export interface MultiTurnScenario {
   searchKeywords: string[];
 }
 
-export interface LandingHighlight {
-  id: string;
-  title: string;
-  preview: string;
-  starterPrompt: string;
-  requires: Requirement;
-}
-
 export interface Capability {
   id: string;
+  category: CategoryId;
   title: string;
   summary: string;
   requires: Requirement;
@@ -51,33 +60,10 @@ export interface Capability {
   limitation?: string;
 }
 
-export const LANDING_HIGHLIGHTS: LandingHighlight[] = [
-  {
-    id: "grad-english",
-    title: "졸업 요건과 공인영어 취득일 한 번에 확인",
-    preview: '"내 이수학점과 졸업 학점 알려줘" → "공인영어 언제 땄어?"',
-    starterPrompt: "내 이수학점과 졸업 학점을 알려줘",
-    requires: "account",
-  },
-  {
-    id: "library-booking",
-    title: "도서관 스터디룸 예약·좌석 배정·빈자리 감시",
-    preview: '"내일 오후 2시에 205호 스터디룸 예약 가능한지 확인해줘"',
-    starterPrompt: "내일 오후 2시에 205호 스터디룸 예약 가능한지 확인해줘",
-    requires: "account",
-  },
-  {
-    id: "starinu-apply",
-    title: "STARinU 비교과 찾고 일정 확인해서 신청까지",
-    preview: '"지금 신청할 수 있는 비교과 프로그램 찾아줘" → "신청해줘"',
-    starterPrompt: "지금 신청할 수 있는 비교과 프로그램 찾아줘",
-    requires: "account",
-  },
-];
-
 export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   {
     id: "flow-grad-english",
+    category: "academic",
     title: "졸업 가능 여부와 공인영어 취득일 연속 확인",
     summary: "이수 학점을 먼저 확인한 뒤, 어학 자격증 취득일과 졸업사정 진행현황까지 이어서 봅니다.",
     requires: "account",
@@ -91,6 +77,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-starinu",
+    category: "community",
     title: "STARinU 비교과 탐색부터 조건 확인·신청까지",
     summary: "신청 가능한 비교과를 찾고 교육 일정과 모집 인원을 확인한 뒤 바로 신청합니다.",
     requires: "account",
@@ -105,6 +92,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-syllabus",
+    category: "academic",
     title: "강의계획서 검색 → 학과·교수 확인 → PDF 받기",
     summary: "개설 강의를 찾은 뒤 원하는 학과 분반으로 좁히고 강의계획서 파일을 내려받습니다.",
     requires: "account",
@@ -118,6 +106,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-notice-alert",
+    category: "automation",
     title: "학사 규정·공지 조회 후 키워드 알림 구독",
     summary: "전과·장학 같은 공지와 규정을 확인하고 새 글이 올라올 때 알림을 받도록 등록합니다.",
     requires: "app",
@@ -130,6 +119,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-study-room",
+    category: "library",
     title: "스터디룸 빈 시간 확인 → 예약 → 내역 조회",
     summary: "원하는 날짜와 호실의 예약 가능 시간을 확인한 뒤 승인을 거쳐 예약을 확정합니다.",
     requires: "account",
@@ -144,6 +134,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-seat-cycle",
+    category: "library",
     title: "열람실 좌석 배정 → 남은 시간 확인 → 연장",
     summary: "빈 좌석을 골라 배정받고, 이용 중 남은 시간을 확인한 뒤 연장합니다.",
     requires: "account",
@@ -158,6 +149,7 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
   },
   {
     id: "flow-campus-combo",
+    category: "campus",
     title: "등교·식사 복합 질문과 조건 바꿔 이어묻기",
     summary: "한 문장에 여러 정보를 묶어 묻거나, 답변을 본 뒤 식당·정류장 조건만 바꿔 다시 묻습니다.",
     requires: "none",
@@ -172,51 +164,10 @@ export const MULTI_TURN_SCENARIOS: MultiTurnScenario[] = [
 ];
 
 export const CAPABILITIES: Capability[] = [
-  {
-    id: "cafeteria",
-    title: "학식 메뉴",
-    summary: "학생식당, 1·2기숙사, 27호관, 사범대 식당의 오늘·내일 메뉴",
-    requires: "none",
-    searchKeywords: ["학식", "밥", "점심", "저녁", "조식", "중식", "석식", "학생식당", "기숙사식당", "27호관", "사범대"],
-    examples: [
-      { prompt: "오늘 학생식당 점심 메뉴 알려줘", followUp: "그럼 2기숙사 식당은?" },
-      { prompt: "오늘 1기숙사 식당 저녁 메뉴 뭐야?" },
-      { prompt: "내일 27호관 식당 메뉴 보여줘" },
-      { prompt: "오늘 사범대 식당 점심 뭐 나와?" },
-      { prompt: "오늘 학생식당이랑 1기숙사 식당 조식 비교해줘" },
-    ],
-  },
-  {
-    id: "bus",
-    title: "버스·셔틀 도착",
-    summary: "인천대입구역, 정문, 공대, 자연대 정류장 도착 정보와 셔틀 안내",
-    requires: "none",
-    searchKeywords: ["버스", "셔틀", "인천대입구역", "정문", "공대", "자연대", "정류장", "도착", "날씨"],
-    examples: [
-      { prompt: "인천대입구역 2번 출구 버스 도착 정보 알려줘" },
-      { prompt: "인천대 정문 정류장 버스 언제 와?" },
-      { prompt: "공대 앞 버스 몇 분 뒤에 와?" },
-      { prompt: "자연대 정류장 버스 도착 정보 확인해줘" },
-      { prompt: "지금 셔틀버스 언제 오는지 알려줘" },
-      { prompt: "오늘 송도 날씨랑 인천대 정문 버스 도착 정보 같이 알려줘" },
-    ],
-  },
-  {
-    id: "library-seats",
-    title: "도서관 열람실 현황·도서 검색",
-    summary: "학산도서관 열람실·노트북실·힐링존 남은 좌석과 소장 도서 검색",
-    requires: "none",
-    searchKeywords: ["도서관", "학산도서관", "열람실", "노트북실", "힐링존", "좌석", "빈자리", "책", "도서"],
-    examples: [
-      { prompt: "학산도서관 열람실 남은 좌석 알려줘" },
-      { prompt: "제1열람실 빈자리 몇 개야?" },
-      { prompt: "힐링존 자리 남았어?" },
-      { prompt: "노트북열람실 지금 자리 있어?" },
-      { prompt: "학산도서관에서 운영체제 관련 도서 검색해줘" },
-    ],
-  },
+  // 학사·포털
   {
     id: "rules",
+    category: "academic",
     title: "학사 규정·졸업 요건",
     summary: "학칙과 학사 규정을 근거 조항과 함께 안내",
     requires: "none",
@@ -231,63 +182,8 @@ export const CAPABILITIES: Capability[] = [
     ],
   },
   {
-    id: "calendar",
-    title: "학사일정·송도 날씨",
-    summary: "수강신청·시험·방학 같은 학사일정과 송도 캠퍼스 날씨·미세먼지",
-    requires: "none",
-    searchKeywords: ["학사일정", "일정", "중간고사", "기말고사", "수강신청", "개강", "종강", "날씨", "미세먼지", "송도"],
-    examples: [
-      { prompt: "이번 달 학사일정 뭐 있어?" },
-      { prompt: "중간고사 기간이 언제야?" },
-      { prompt: "다음 학기 수강신청 일정 나왔어?" },
-      { prompt: "오늘 송도 날씨랑 미세먼지 어때?" },
-      { prompt: "오늘 비 오는지랑 기온 알려줘" },
-    ],
-  },
-  {
-    id: "notices",
-    title: "공지사항·개설강의·동아리",
-    summary: "학교·학과·장학 공지, 이번 학기 개설 강의, 동아리·분실물 통합 검색",
-    requires: "none",
-    searchKeywords: ["공지", "장학금", "수강신청", "학과공지", "개설강의", "동아리", "분실물", "검색"],
-    examples: [
-      { prompt: "최근 장학금 공지 찾아줘" },
-      { prompt: "수강신청 관련 공지 있어?" },
-      { prompt: "컴퓨터공학부 최근 학과 공지 보여줘" },
-      { prompt: "이번 학기 파이썬 관련 개설 강의 찾아줘" },
-      { prompt: "교내 코딩 동아리 뭐 있는지 찾아줘" },
-      { prompt: "최근 올라온 교내 분실물 목록 확인해줘" },
-    ],
-  },
-  {
-    id: "directory",
-    title: "교내 연락처·교수 검색",
-    summary: "학과 사무실, 행정 부서, 교수님 전화번호·이메일·연구실 위치",
-    requires: "none",
-    searchKeywords: ["연락처", "전화번호", "과사", "학과사무실", "교수", "이메일", "연구실", "부서"],
-    examples: [
-      { prompt: "컴공 과사 전화번호 알려줘" },
-      { prompt: "학생지원과 장학 담당 연락처 뭐야?" },
-      { prompt: "전과 담당 행정 부서 전화번호 찾아줘" },
-      { prompt: "컴퓨터공학부 홍길동 교수님 연구실 위치랑 이메일 알려줘" },
-    ],
-  },
-  {
-    id: "campus-sites",
-    title: "교내 사이트 안내",
-    summary: "취업경력개발원, 국제교류원, 생활원, 일반대학원, 입학안내 공지 탐색",
-    requires: "none",
-    searchKeywords: ["취업", "채용", "추천채용", "국제교류원", "교환학생", "생활원", "기숙사", "입퇴사", "대학원", "입학"],
-    examples: [
-      { prompt: "취업경력개발원에 올라온 최근 추천채용 공고 찾아줘" },
-      { prompt: "국제교류원 교환학생 모집 공지 확인해줘" },
-      { prompt: "생활원 기숙사 입퇴사 공지랑 생활 수칙 알려줘" },
-      { prompt: "인천대학교 일반대학원 모집 일정 찾아줘" },
-      { prompt: "인천대 편입학 모집요강 어디서 봐?" },
-    ],
-  },
-  {
     id: "portal-basic",
+    category: "academic",
     title: "학적·성적·시간표·등록금",
     summary: "학적 정보, 지도교수, 성적·이수학점, 시간표·공강, 장학·등록금, 강의계획서",
     requires: "account",
@@ -306,6 +202,7 @@ export const CAPABILITIES: Capability[] = [
   },
   {
     id: "portal-erp",
+    category: "academic",
     title: "통합정보 세부 메뉴 탐색",
     summary: "공인영어 취득일, 졸업사정, 확정전 성적, 강의평가, 공결·시설신고·생활원",
     requires: "account",
@@ -331,6 +228,7 @@ export const CAPABILITIES: Capability[] = [
   },
   {
     id: "lms",
+    category: "academic",
     title: "이러닝 과제·강좌",
     summary: "이번 학기 수강 강좌와 마감이 다가오는 과제·퀴즈 일정",
     requires: "account",
@@ -343,9 +241,27 @@ export const CAPABILITIES: Capability[] = [
       { prompt: "오늘 마감되는 이러닝 과제 있는지 확인해줘" },
     ],
   },
+
+  // 도서관
+  {
+    id: "library-seats",
+    category: "library",
+    title: "열람실 현황·도서 검색",
+    summary: "학산도서관 열람실·노트북실·힐링존 남은 좌석과 소장 도서 검색",
+    requires: "none",
+    searchKeywords: ["도서관", "학산도서관", "열람실", "노트북실", "힐링존", "좌석", "빈자리", "책", "도서"],
+    examples: [
+      { prompt: "학산도서관 열람실 남은 좌석 알려줘" },
+      { prompt: "제1열람실 빈자리 몇 개야?" },
+      { prompt: "힐링존 자리 남았어?" },
+      { prompt: "노트북열람실 지금 자리 있어?" },
+      { prompt: "학산도서관에서 운영체제 관련 도서 검색해줘" },
+    ],
+  },
   {
     id: "library-action",
-    title: "도서관 좌석·스터디룸 예약",
+    category: "library",
+    title: "좌석 배정·연장·스터디룸 예약",
     summary: "열람실 빈 좌석 배정·연장·반납과 스터디룸 시간대 조회·예약·취소",
     requires: "account",
     searchKeywords: ["도서관", "열람실", "좌석배정", "좌석연장", "좌석반납", "스터디룸", "예약", "취소", "205호"],
@@ -359,8 +275,89 @@ export const CAPABILITIES: Capability[] = [
       { prompt: "예약한 스터디룸 취소해줘", requiresConfirmation: true },
     ],
   },
+
+  // 캠퍼스 생활
+  {
+    id: "cafeteria",
+    category: "campus",
+    title: "학식 메뉴",
+    summary: "학생식당, 1·2기숙사, 27호관, 사범대 식당의 오늘·내일 메뉴",
+    requires: "none",
+    searchKeywords: ["학식", "밥", "점심", "저녁", "조식", "중식", "석식", "학생식당", "기숙사식당", "27호관", "사범대"],
+    examples: [
+      { prompt: "오늘 학생식당 점심 메뉴 알려줘", followUp: "그럼 2기숙사 식당은?" },
+      { prompt: "오늘 1기숙사 식당 저녁 메뉴 뭐야?" },
+      { prompt: "내일 27호관 식당 메뉴 보여줘" },
+      { prompt: "오늘 사범대 식당 점심 뭐 나와?" },
+      { prompt: "오늘 학생식당이랑 1기숙사 식당 조식 비교해줘" },
+    ],
+  },
+  {
+    id: "bus",
+    category: "campus",
+    title: "버스·셔틀 도착",
+    summary: "인천대입구역, 정문, 공대, 자연대 정류장 도착 정보와 셔틀 안내",
+    requires: "none",
+    searchKeywords: ["버스", "셔틀", "인천대입구역", "정문", "공대", "자연대", "정류장", "도착", "날씨"],
+    examples: [
+      { prompt: "인천대입구역 2번 출구 버스 도착 정보 알려줘" },
+      { prompt: "인천대 정문 정류장 버스 언제 와?" },
+      { prompt: "공대 앞 버스 몇 분 뒤에 와?" },
+      { prompt: "자연대 정류장 버스 도착 정보 확인해줘" },
+      { prompt: "지금 셔틀버스 언제 오는지 알려줘" },
+      { prompt: "오늘 송도 날씨랑 인천대 정문 버스 도착 정보 같이 알려줘" },
+    ],
+  },
+  {
+    id: "calendar",
+    category: "campus",
+    title: "학사일정·송도 날씨",
+    summary: "수강신청·시험·방학 같은 학사일정과 송도 캠퍼스 날씨·미세먼지",
+    requires: "none",
+    searchKeywords: ["학사일정", "일정", "중간고사", "기말고사", "수강신청", "개강", "종강", "날씨", "미세먼지", "송도"],
+    examples: [
+      { prompt: "이번 달 학사일정 뭐 있어?" },
+      { prompt: "중간고사 기간이 언제야?" },
+      { prompt: "다음 학기 수강신청 일정 나왔어?" },
+      { prompt: "오늘 송도 날씨랑 미세먼지 어때?" },
+      { prompt: "오늘 비 오는지랑 기온 알려줘" },
+    ],
+  },
+  {
+    id: "directory",
+    category: "campus",
+    title: "교내 연락처·교수 검색",
+    summary: "학과 사무실, 행정 부서, 교수님 전화번호·이메일·연구실 위치",
+    requires: "none",
+    searchKeywords: ["연락처", "전화번호", "과사", "학과사무실", "교수", "이메일", "연구실", "부서"],
+    examples: [
+      { prompt: "컴공 과사 전화번호 알려줘" },
+      { prompt: "학생지원과 장학 담당 연락처 뭐야?" },
+      { prompt: "전과 담당 행정 부서 전화번호 찾아줘" },
+      { prompt: "컴퓨터공학부 홍길동 교수님 연구실 위치랑 이메일 알려줘" },
+    ],
+  },
+
+  // 공지·비교과
+  {
+    id: "notices",
+    category: "community",
+    title: "공지사항·개설강의·동아리",
+    summary: "학교·학과·장학 공지, 이번 학기 개설 강의, 동아리·분실물 통합 검색",
+    requires: "none",
+    searchKeywords: ["공지", "장학금", "수강신청", "학과공지", "개설강의", "동아리", "분실물", "검색"],
+    examples: [
+      { prompt: "최근 장학금 공지 찾아줘" },
+      { prompt: "수강신청 관련 공지 있어?" },
+      { prompt: "컴퓨터공학부 최근 학과 공지 보여줘" },
+      { prompt: "이번 학기 파이썬 관련 개설 강의 찾아줘" },
+      { prompt: "교내 코딩 동아리 뭐 있는지 찾아줘" },
+      { prompt: "최근 올라온 교내 분실물 목록 확인해줘" },
+    ],
+  },
   {
     id: "starinu",
+    category: "community",
     title: "STARinU 비교과",
     summary: "신청 가능한 비교과 탐색, 상세 일정 확인, 신청, 유니포인트 조회",
     requires: "account",
@@ -374,7 +371,25 @@ export const CAPABILITIES: Capability[] = [
     ],
   },
   {
+    id: "campus-sites",
+    category: "community",
+    title: "교내 사이트 안내",
+    summary: "취업경력개발원, 국제교류원, 생활원, 일반대학원, 입학안내 공지 탐색",
+    requires: "none",
+    searchKeywords: ["취업", "채용", "추천채용", "국제교류원", "교환학생", "생활원", "기숙사", "입퇴사", "대학원", "입학"],
+    examples: [
+      { prompt: "취업경력개발원에 올라온 최근 추천채용 공고 찾아줘" },
+      { prompt: "국제교류원 교환학생 모집 공지 확인해줘" },
+      { prompt: "생활원 기숙사 입퇴사 공지랑 생활 수칙 알려줘" },
+      { prompt: "인천대학교 일반대학원 모집 일정 찾아줘" },
+      { prompt: "인천대 편입학 모집요강 어디서 봐?" },
+    ],
+  },
+
+  // 알림·자동화
+  {
     id: "alerts",
+    category: "automation",
     title: "빈자리 감시·정시 알림·브리핑",
     summary: "열람실·스터디룸 빈자리 감시, 정시 루틴 알림, 아침 데일리 브리프, 공지 키워드 구독",
     requires: "app",
@@ -391,7 +406,7 @@ export const CAPABILITIES: Capability[] = [
   },
 ];
 
-/** 홈 화면 추천 질문. 시간대와 계정 연동 여부에 따라 자주 쓰는 질문을 앞에 둔다. */
+/** 홈 화면 추천 질문. 시간대와 계정 연동 여부에 따라 4개만 간결하게 보여준다. */
 export function suggestedPrompts(now: Date, accountAvailable: boolean): { label: string; prompt: string }[] {
   const h = now.getHours();
   const lunch = { label: "오늘 점심 학식", prompt: "오늘 학생식당 점심 메뉴 알려줘" };
@@ -400,21 +415,18 @@ export function suggestedPrompts(now: Date, accountAvailable: boolean): { label:
   const weatherBus = { label: "송도 날씨와 정문 버스", prompt: "오늘 송도 날씨랑 인천대 정문 버스 도착 정보 같이 알려줘" };
   const seats = { label: "열람실 남은 좌석", prompt: "학산도서관 열람실 남은 좌석 알려줘" };
   const calendar = { label: "이번 달 학사일정", prompt: "이번 달 학사일정 뭐 있어?" };
-  const rules = { label: "졸업 요건", prompt: "컴퓨터공학과 졸업 요건 알려줘" };
   const lms = { label: "마감 임박 과제", prompt: "이번 주 마감인 이러닝 과제 있어?" };
   const grad = { label: "내 졸업사정 현황", prompt: "내 졸업사정 진행현황 확인해줘" };
 
-  let list =
-    h >= 7 && h < 10
-      ? [weatherBus, bus, lunch, seats, calendar]
-      : h >= 10 && h < 14
-        ? [lunch, seats, bus, calendar, rules]
-        : h >= 16 && h < 20
-          ? [dinner, bus, seats, calendar, rules]
-          : [seats, lunch, calendar, bus, rules];
-
   if (accountAvailable) {
-    list = [...list.slice(0, 2), lms, grad, ...list.slice(2, 4)];
+    if (h >= 7 && h < 10) return [weatherBus, lunch, lms, grad];
+    if (h >= 10 && h < 14) return [lunch, seats, lms, grad];
+    if (h >= 16 && h < 20) return [dinner, bus, lms, grad];
+    return [seats, lms, grad, calendar];
   }
-  return list;
+
+  if (h >= 7 && h < 10) return [weatherBus, lunch, seats, calendar];
+  if (h >= 10 && h < 14) return [lunch, seats, bus, calendar];
+  if (h >= 16 && h < 20) return [dinner, bus, seats, calendar];
+  return [seats, lunch, bus, calendar];
 }
