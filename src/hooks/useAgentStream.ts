@@ -233,6 +233,7 @@ export function useAgentStream() {
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
   const extensionCapabilitiesRef = useRef<string[]>([]);
+  const appCapabilitiesRef = useRef<string[]>([]);
   useEffect(() => {
     // 확장 프로그램 기능 확인 (구버전 확장은 capabilities가 없어 서버가 링크 이동만 하는 모드로 동작)
     const probe = () => {
@@ -252,6 +253,19 @@ export function useAgentStream() {
       window.removeEventListener("inuCampusExtensionReady", probe);
       window.removeEventListener("unidormExtensionReady", probe);
     };
+  }, []);
+  useEffect(() => {
+    // 앱 웹뷰에서 직접 실행되는 경우(iframe 부모 없음) 앱에 지원 기능을 직접 확인한다.
+    if (!(window as any).ReactNativeWebView) return;
+    void agentWebBridge
+      .sendAction("getAgentCapabilities", null, 4000)
+      .then((res) => {
+        const caps = (res?.data as { capabilities?: unknown } | undefined)?.capabilities;
+        if (Array.isArray(caps)) {
+          appCapabilitiesRef.current = caps.map(String);
+        }
+      })
+      .catch(() => undefined);
   }, []);
   const roomsRef = useRef<ChatRoom[]>(rooms);
   useEffect(() => {
@@ -1240,13 +1254,24 @@ export function useAgentStream() {
       authRetryAttemptedRef.current = false;
       hasPendingActionRef.current = false;
 
+      const mergedCapabilities = Array.from(
+        new Set([
+          ...(Array.isArray(clientContextRef.current?.capabilities)
+            ? clientContextRef.current.capabilities.map(String)
+            : []),
+          ...appCapabilitiesRef.current,
+          ...(isExtensionAgentEnvironment() ? extensionCapabilitiesRef.current : []),
+        ]),
+      );
       const resolvedClientContext = {
         ...(clientContextRef.current || {}),
         isApp: Boolean(clientContextRef.current?.isApp ?? isMobileAppEnvironment()),
         hasExtension: isExtensionAgentEnvironment(),
-        // 확장 프로그램이 숨은 창 브라우저 조작(클릭·입력)을 지원하는지
+        capabilities: mergedCapabilities,
+        // 단말기(확장 또는 앱)가 숨은 창 브라우저 조작(클릭·입력)을 지원하는지
         browserActions:
-          isExtensionAgentEnvironment() && extensionCapabilitiesRef.current.includes("browser_action"),
+          Boolean(clientContextRef.current?.browserActions) ||
+          mergedCapabilities.includes("browser_action"),
         hasActionRunner:
           Boolean(clientContextRef.current?.hasActionRunner) ||
           isLocalActionRunnerAvailable(),
