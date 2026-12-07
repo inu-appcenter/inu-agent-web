@@ -30,6 +30,9 @@ const EASE_DECEL = [0.05, 0.7, 0.1, 1] as const;
  * 아래에 입력 알약, 대화가 시작되면 그 위에 답변 시트가 뜬다.
  * 시트는 손잡이를 위로 끌거나 펼치기 버튼으로 전체 화면이 되고, 아래로 끌거나 바깥을 누르면 닫힌다.
  * 전체 화면(expanded)은 App이 일반 화면으로 그린다.
+ *
+ * iframe 안의 backdrop-filter는 바깥 호스트 화면을 흐리게 할 수 없다.
+ * 반투명으로 두면 뒤 글자가 그대로 비치므로 시트와 입력창은 불투명하게 칠한다.
  */
 export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   aiState,
@@ -119,14 +122,8 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
       className="fixed inset-0 flex h-full w-full select-none flex-col justify-end gap-3 px-3"
       style={{ paddingBottom: "calc(12px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))" }}
     >
-      {/* 바깥을 누르면 닫힌다. 시트가 열려 있으면 뒤 화면을 살짝 어둡게 해 시트에 눈이 가게 한다. */}
-      <div
-        aria-hidden
-        onClick={onClose}
-        className={`absolute inset-0 transition-colors duration-medium-2 ease-standard ${
-          sheetOpen ? "bg-scrim/20" : "bg-transparent"
-        }`}
-      />
+      {/* 바깥을 누르면 닫힌다. iframe이 호스트 화면 전체를 덮고 있으므로 어둡게 칠하지 않는다. */}
+      <div aria-hidden onClick={onClose} className="absolute inset-0" />
 
       <AnimatePresence>
         {sheetOpen && (
@@ -136,7 +133,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16, transition: { duration: 0.15 } }}
             transition={{ duration: 0.4, ease: EASE_DECEL }}
-            className="relative mx-auto flex max-h-[calc(100dvh-120px)] w-full max-w-xl flex-col overflow-hidden rounded-shape-xl bg-surface-container-low/95 text-on-surface shadow-elev-3 backdrop-blur-xl"
+            className="relative mx-auto flex max-h-[calc(100dvh-120px)] w-full max-w-xl flex-col overflow-hidden rounded-shape-xl bg-surface-container-low text-on-surface shadow-elev-3"
           >
             <header className="shrink-0">
               <div
