@@ -6,8 +6,9 @@ import { useThemePreference } from "./hooks/useThemePreference";
 import { useWindowClass } from "./hooks/useWindowClass";
 import { useHistoryLayer } from "./hooks/useHistoryLayer";
 import { isMobileAppEnvironment } from "./utils/navigation";
+import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { NavigationPanel } from "./components/layout/NavigationPanel";
-import { TopAppBar } from "./components/layout/TopAppBar";
+import { TopAppBar, type PortalSessionControl } from "./components/layout/TopAppBar";
 import { SettingsDialog } from "./components/layout/SettingsDialog";
 import { HomeScreen } from "./components/home/HomeScreen";
 import { MessageBubble } from "./components/chat/MessageBubble";
@@ -15,6 +16,9 @@ import { ChatInput } from "./components/chat/ChatInput";
 import { FloatingOverlayView } from "./components/floating/FloatingOverlayView";
 import { useSnackbar } from "./components/m3/Snackbar";
 
+const appPortalBridge = createWebBridgeClient({
+  nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
+});
 const NAV_COLLAPSED_KEY = "inu-agent-nav-collapsed";
 /** 이 거리보다 아래쪽 끝에서 멀어지면 "맨 아래로" 알약을 띄운다 */
 const NEAR_BOTTOM_PX = 240;
@@ -42,6 +46,8 @@ export default function App() {
     stopGeneration,
     sendMessage,
     respondToConfirmation,
+    clientContext,
+    refreshClientContext,
     aiState,
     setAiState,
     recognizedText,
@@ -196,13 +202,171 @@ export default function App() {
     return params.get("mode") === "floating" || (window.parent && window.parent !== window);
   }, []);
 
+  const hasIframeParent =
+    typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+
+  const isIntipApp =
+    isMobileAppEnvironment(clientContext || undefined) ||
+    (isFloatingMode && Boolean(clientContext?.isApp));
+
   const showExtensionControls = useMemo(() => {
     if (isFloatingMode || isMobileAppEnvironment()) return false;
     return !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   }, [isFloatingMode]);
 
   const extensionSession = useExtensionSession(clearHistory);
-  const extension = showExtensionControls ? extensionSession : undefined;
+
+  // 단독 RN WebView 환경(iframe 아님)일 때 앱에 직접 포털 연동 상태 조회
+  const [standalonePortal, setStandalonePortal] = useState<{ linked: boolean; studentId: string }>({
+    linked: false,
+    studentId: "",
+  });
+  const [appPortalBusy, setAppPortalBusy] = useState(false);
+
+  const refreshStandalonePortal = useCallback(async () => {
+    if (hasIframeParent || !(window as any).ReactNativeWebView) return;
+    try {
+      const res = await appPortalBridge.sendAction<{ linked?: boolean; studentId?: string }>(
+        "checkPortalAccount",
+        null,
+        4000,
+      );
+      if (res.success && res.data) {
+        setStandalonePortal({
+          linked: Boolean(res.data.linked),
+          studentId: typeof res.data.studentId === "string" ? res.data.studentId : "",
+        });
+      }
+    } catch {
+      // 무시
+    }
+  }, [hasIframeParent]);
+
+  useEffect(() => {
+    if (hasIframeParent || !(window as any).ReactNativeWebView) return;
+    void refreshStandalonePortal();
+    const onFocus = () => void refreshStandalonePortal();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [hasIframeParent, refreshStandalonePortal]);
+
+  const openAppPortalModal = useCallback(async () => {
+    setSettingsOpen(false);
+    if (hasIframeParent) {
+      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      return { success: true };
+    }
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: "navigateTo",
+          payload: { path: "/mypage/portal", url: "/mypage/portal" },
+        }),
+      );
+      return { success: true };
+    }
+    return { success: false };
+  }, [hasIframeParent]);
+
+  const unlinkAppPortal = useCallback(
+    async (alsoClearHistory = false) => {
+      setAppPortalBusy(true);
+      try {
+        if (hasIframeParent) {
+          const requestId = `unlink_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const res = await new Promise<{ success: boolean; errorMessage?: string }>((resolve) => {
+            const timer = setTimeout(() => {
+              window.removeEventListener("message", onMsg);
+              resolve({ success: false, errorMessage: "응답 시간이 초과되었어요." });
+            }, 8000);
+            const onMsg = (event: MessageEvent) => {
+              const data =
+                typeof event.data === "string"
+                  ? (() => {
+                      try {
+                        return JSON.parse(event.data);
+                      } catch {
+                        return null;
+                      }
+                    })()
+                  : event.data;
+              if (data?.type === "UNLINK_PORTAL_ACCOUNT_RESULT" && data.requestId === requestId) {
+                clearTimeout(timer);
+                window.removeEventListener("message", onMsg);
+                resolve({ success: Boolean(data.success), errorMessage: data.errorMessage });
+              }
+            };
+            window.addEventListener("message", onMsg);
+            window.parent.postMessage({ type: "UNLINK_PORTAL_ACCOUNT", requestId }, "*");
+          });
+          if (res.success) {
+            if (alsoClearHistory) clearHistory();
+            refreshClientContext();
+            showSnackbar({ message: "포털 연동을 해제했어요" });
+          } else {
+            showSnackbar({ message: res.errorMessage || "연동 해제에 실패했어요" });
+          }
+          return res;
+        }
+        if ((window as any).ReactNativeWebView) {
+          const res = await appPortalBridge.sendAction("deletePortalAccount", null, 5000);
+          if (res.success) {
+            if (alsoClearHistory) clearHistory();
+            await refreshStandalonePortal();
+            showSnackbar({ message: "포털 연동을 해제했어요" });
+          } else {
+            showSnackbar({ message: res.errorMessage || "연동 해제에 실패했어요" });
+          }
+          return res;
+        }
+        return { success: false };
+      } finally {
+        setAppPortalBusy(false);
+      }
+    },
+    [clearHistory, hasIframeParent, refreshClientContext, refreshStandalonePortal, showSnackbar],
+  );
+
+  const portalSession: PortalSessionControl | undefined = useMemo(() => {
+    if (isIntipApp) {
+      const linked = Boolean(clientContext?.portal?.linked ?? standalonePortal.linked);
+      const studentId =
+        (typeof clientContext?.portal?.studentId === "string" ? clientContext.portal.studentId : "") ||
+        standalonePortal.studentId;
+      return {
+        mode: "app",
+        available: true,
+        linked,
+        studentId,
+        expiresAt: null,
+        isBusy: appPortalBusy,
+        openAuthModal: openAppPortalModal,
+        unlinkPortal: unlinkAppPortal,
+      };
+    }
+    if (showExtensionControls) {
+      return {
+        mode: "extension",
+        available: extensionSession.extensionInstalled,
+        linked: extensionSession.linked,
+        studentId: extensionSession.studentId,
+        expiresAt: extensionSession.expiresAt,
+        isBusy: extensionSession.isBusy,
+        openAuthModal: extensionSession.openAuthModal,
+        unlinkPortal: extensionSession.unlinkPortal,
+      };
+    }
+    return undefined;
+  }, [
+    appPortalBusy,
+    clientContext,
+    extensionSession,
+    isIntipApp,
+    openAppPortalModal,
+    showExtensionControls,
+    standalonePortal,
+    unlinkAppPortal,
+  ]);
 
   const lastAssistantMessage = useMemo(
     () => [...currentRoom.messages].reverse().find((m) => m.role === "assistant"),
@@ -267,7 +431,7 @@ export default function App() {
           onOpenNav={() => setDrawerOpen(true)}
           onNewChat={handleNewChat}
           onOpenSettings={openSettings}
-          extension={extension}
+          portal={portalSession}
           onCloseFloating={isFloatingMode ? () => setAiState("closed") : undefined}
         />
 
@@ -371,7 +535,7 @@ export default function App() {
         onThemeChange={setThemePreference}
         roomCount={filledRoomCount}
         onClearHistory={handleClearHistory}
-        extension={extension}
+        portal={portalSession}
       />
     </div>
   );

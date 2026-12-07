@@ -5,7 +5,7 @@ import type { ExtensionSessionState } from "../../hooks/useExtensionSession";
 import { Dialog } from "../m3/Dialog";
 import { IconButton } from "../m3/IconButton";
 import { cn } from "../m3/cn";
-import { EXTENSION_RELEASE_URL, maskStudentId } from "./TopAppBar";
+import { EXTENSION_RELEASE_URL, maskStudentId, type PortalSessionControl } from "./TopAppBar";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -15,7 +15,9 @@ interface SettingsDialogProps {
   /** 대화가 있는 방 수 */
   roomCount: number;
   onClearHistory: () => void;
-  /** PC 확장 환경일 때만 넘긴다 */
+  /** 포털 연동 제어 (PC 확장 또는 INTIP 앱) */
+  portal?: PortalSessionControl;
+  /** @deprecated portal 사용 권장 */
   extension?: ExtensionSessionState & {
     openAuthModal: () => Promise<unknown>;
     unlinkPortal: (alsoClear?: boolean) => Promise<unknown>;
@@ -44,9 +46,24 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   onThemeChange,
   roomCount,
   onClearHistory,
+  portal,
   extension,
 }) => {
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const resolvedPortal: PortalSessionControl | undefined =
+    portal ??
+    (extension
+      ? {
+          mode: "extension",
+          available: extension.extensionInstalled,
+          linked: extension.linked,
+          studentId: extension.studentId,
+          expiresAt: extension.expiresAt,
+          isBusy: extension.isBusy,
+          openAuthModal: extension.openAuthModal,
+          unlinkPortal: extension.unlinkPortal,
+        }
+      : undefined);
 
   return (
     <>
@@ -96,9 +113,13 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
               </p>
             </Section>
 
-            {extension && (
+            {resolvedPortal && (
               <Section title="포털 연동">
-                <PortalSection ext={extension} onAskUnlinkClear={() => setConfirm("unlink-clear")} />
+                <PortalSection
+                  portal={resolvedPortal}
+                  onCloseDialog={onClose}
+                  onAskUnlinkClear={() => setConfirm("unlink-clear")}
+                />
               </Section>
             )}
 
@@ -145,7 +166,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
-          void extension?.unlinkPortal(true);
+          void resolvedPortal?.unlinkPortal(true);
         }}
       />
     </>
@@ -175,10 +196,11 @@ const LinkRow: React.FC<{ href: string; label: string; value: string }> = ({ hre
 );
 
 const PortalSection: React.FC<{
-  ext: NonNullable<SettingsDialogProps["extension"]>;
+  portal: PortalSessionControl;
+  onCloseDialog: () => void;
   onAskUnlinkClear: () => void;
-}> = ({ ext, onAskUnlinkClear }) => {
-  if (!ext.extensionInstalled) {
+}> = ({ portal, onCloseDialog, onAskUnlinkClear }) => {
+  if (portal.mode === "extension" && !portal.available) {
     return (
       <>
         <p className="text-body-md text-on-surface-variant">
@@ -196,20 +218,26 @@ const PortalSection: React.FC<{
     );
   }
 
-  if (!ext.linked) {
+  if (!portal.linked) {
     return (
       <>
         <p className="text-body-md text-on-surface-variant">
-          확장 프로그램이 설치되어 있어요. 포털에 로그인하면 학생 계정이 필요한 일을 맡길 수 있어요.
-          로그인은 확장 프로그램 창에서 하고, 비밀번호는 챗불이 에이전트에게 전달되지 않아요.
+          {portal.mode === "app"
+            ? "포털 계정을 연결하면 학적, 이러닝, 도서관 정보를 바로 확인할 수 있어요. 입력한 정보는 이 기기의 보안 영역에만 저장돼요."
+            : "확장 프로그램이 설치되어 있어요. 포털에 로그인하면 학생 계정이 필요한 일을 맡길 수 있어요. 로그인은 확장 프로그램 창에서 하고, 비밀번호는 챗불이 에이전트에게 전달되지 않아요."}
         </p>
         <button
           type="button"
-          disabled={ext.isBusy}
-          onClick={() => void ext.openAuthModal()}
+          disabled={portal.isBusy}
+          onClick={() => {
+            if (portal.mode === "app") {
+              onCloseDialog();
+            }
+            void portal.openAuthModal();
+          }}
           className="state-layer mt-3 h-10 rounded-full bg-primary px-6 text-label-lg text-on-primary disabled:opacity-60"
         >
-          {ext.isBusy ? "확인 중…" : "포털 연동하기"}
+          {portal.isBusy ? "확인 중…" : "포털 연동하기"}
         </button>
       </>
     );
@@ -220,22 +248,37 @@ const PortalSection: React.FC<{
       <div className="flex items-center gap-3 rounded-shape-md bg-surface-container px-4 py-3">
         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary" />
         <div className="min-w-0">
-          <p className="text-body-lg text-on-surface">{maskStudentId(ext.studentId) || "학생 계정"} 연동됨</p>
-          <p className="text-body-sm text-on-surface-variant">{expiryLabel(ext.expiresAt)}</p>
+          <p className="text-body-lg text-on-surface">{maskStudentId(portal.studentId) || "학생 계정"} 연동됨</p>
+          <p className="text-body-sm text-on-surface-variant">
+            {portal.mode === "app" ? "이 기기의 보안 영역에 저장돼 있어요" : expiryLabel(portal.expiresAt)}
+          </p>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
+        {portal.mode === "app" && (
+          <button
+            type="button"
+            disabled={portal.isBusy}
+            onClick={() => {
+              onCloseDialog();
+              void portal.openAuthModal();
+            }}
+            className="state-layer h-10 rounded-full border border-outline px-4 text-label-lg text-primary disabled:opacity-60"
+          >
+            다시 연동
+          </button>
+        )}
         <button
           type="button"
-          disabled={ext.isBusy}
-          onClick={() => void ext.unlinkPortal(false)}
+          disabled={portal.isBusy}
+          onClick={() => void portal.unlinkPortal(false)}
           className="state-layer h-10 rounded-full border border-outline px-4 text-label-lg text-primary disabled:opacity-60"
         >
           연동 해제
         </button>
         <button
           type="button"
-          disabled={ext.isBusy}
+          disabled={portal.isBusy}
           onClick={onAskUnlinkClear}
           className="state-layer h-10 rounded-full px-4 text-label-lg text-error disabled:opacity-60"
         >
