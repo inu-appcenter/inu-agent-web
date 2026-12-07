@@ -21,6 +21,25 @@ const agentWebBridge = createWebBridgeClient({
 const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
+function cardSignature(card: GenerativeCard): string {
+  const c = card as unknown as Record<string, unknown>;
+  const type = String(c.card_type || c.type || "");
+  const title = String(c.title || "");
+  const items = Array.isArray(c.items)
+    ? (c.items as Array<Record<string, unknown>>).map((it) => String(it.title || "")).join("|")
+    : "";
+  return `${type}::${title}::${items}`;
+}
+
+function appendUniqueCard(existing: GenerativeCard[] | undefined, incoming: GenerativeCard): GenerativeCard[] {
+  const list = existing || [];
+  const sig = cardSignature(incoming);
+  if (list.some((item) => cardSignature(item) === sig)) {
+    return list;
+  }
+  return [...list, incoming];
+}
+
 /**
  * Agent Task 런타임 사용 여부 (기본값: 사용).
  * /api/v1/agent/* 로 멀티턴 작업(되묻기·승인·계획·브라우저 조작)을 수행한다.
@@ -927,7 +946,7 @@ export function useAgentStream() {
                         ...r,
                         messages: r.messages.map((msg) =>
                           msg.id === targetMsgId
-                            ? { ...msg, cards: [...(msg.cards || []), event.card] }
+                            ? { ...msg, cards: appendUniqueCard(msg.cards, event.card!) }
                             : msg
                         ),
                       };
@@ -1438,7 +1457,7 @@ export function useAgentStream() {
                       ...r,
                       messages: r.messages.map((msg) =>
                         msg.id === assistantMsgId
-                          ? { ...msg, cards: [...(msg.cards || []), event.card] }
+                          ? { ...msg, cards: appendUniqueCard(msg.cards, event.card!) }
                           : msg
                       ),
                     };
