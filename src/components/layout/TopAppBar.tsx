@@ -9,6 +9,17 @@ import ChatbotLogo from "../../assets/chatbot-logo.svg";
 export const EXTENSION_RELEASE_URL =
   "https://github.com/inu-appcenter/inu-campus-extension/releases/latest";
 
+export interface PortalSessionControl {
+  mode: "extension" | "app";
+  available: boolean;
+  linked: boolean;
+  studentId: string;
+  expiresAt: number | null;
+  isBusy: boolean;
+  openAuthModal: () => Promise<unknown>;
+  unlinkPortal: (alsoClear?: boolean) => Promise<unknown>;
+}
+
 interface TopAppBarProps {
   windowClass: WindowClass;
   /** 대화 중이면 대화 제목, 홈이면 null */
@@ -16,6 +27,8 @@ interface TopAppBarProps {
   onOpenNav: () => void;
   onNewChat: () => void;
   onOpenSettings: () => void;
+  portal?: PortalSessionControl;
+  /** @deprecated portal 사용 권장 */
   extension?: ExtensionSessionState & { openAuthModal: () => Promise<unknown> };
   /** 앱 위 플로팅에서 전체 화면으로 펼쳤을 때 오버레이 닫기 */
   onCloseFloating?: () => void;
@@ -37,11 +50,28 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   onOpenNav,
   onNewChat,
   onOpenSettings,
+  portal,
   extension,
   onCloseFloating,
 }) => {
   const expanded = windowClass === "expanded";
-  const chip = extension ? <ExtensionChip ext={extension} onOpenSettings={onOpenSettings} /> : null;
+  const resolvedPortal: PortalSessionControl | undefined =
+    portal ??
+    (extension
+      ? {
+          mode: "extension",
+          available: extension.extensionInstalled,
+          linked: extension.linked,
+          studentId: extension.studentId,
+          expiresAt: extension.expiresAt,
+          isBusy: extension.isBusy,
+          openAuthModal: extension.openAuthModal,
+          unlinkPortal: async () => undefined,
+        }
+      : undefined);
+  const chip = resolvedPortal ? (
+    <PortalStatusChip portal={resolvedPortal} onOpenSettings={onOpenSettings} />
+  ) : null;
 
   return (
     <header
@@ -99,15 +129,20 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   );
 };
 
-/** PC 확장 상태. 연동 관리는 설정 화면에서 한다. */
-const ExtensionChip: React.FC<{
-  ext: ExtensionSessionState & { openAuthModal: () => Promise<unknown> };
+/** 포털 연동 상태 알약. 연동 관리는 설정 화면에서 한다. */
+const PortalStatusChip: React.FC<{
+  portal: PortalSessionControl;
   onOpenSettings: () => void;
-}> = ({ ext, onOpenSettings }) => {
-  const base =
-    "state-layer inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-label-lg whitespace-nowrap";
+}> = ({ portal, onOpenSettings }) => {
+  const isApp = portal.mode === "app";
+  const base = cn(
+    "state-layer inline-flex shrink-0 items-center rounded-full whitespace-nowrap",
+    isApp
+      ? "h-8 gap-1.5 px-2.5 text-label-md medium:h-10 medium:gap-2 medium:px-4 medium:text-label-lg"
+      : "h-10 gap-2 px-4 text-label-lg",
+  );
 
-  if (!ext.extensionInstalled) {
+  if (!portal.available) {
     return (
       <a
         href={EXTENSION_RELEASE_URL}
@@ -121,7 +156,8 @@ const ExtensionChip: React.FC<{
     );
   }
 
-  if (ext.linked) {
+  if (portal.linked) {
+    const masked = maskStudentId(portal.studentId);
     return (
       <button
         type="button"
@@ -129,8 +165,15 @@ const ExtensionChip: React.FC<{
         title="포털 연동 관리"
         className={cn(base, "text-on-surface-variant")}
       >
-        <span aria-hidden className="h-2 w-2 rounded-full bg-primary" />
-        {maskStudentId(ext.studentId) || "포털"} 연동됨
+        <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+        {isApp ? (
+          <>
+            <span className="medium:hidden">연동됨</span>
+            <span className="hidden medium:inline">{masked || "포털"} 연동됨</span>
+          </>
+        ) : (
+          <span>{masked || "포털"} 연동됨</span>
+        )}
       </button>
     );
   }
@@ -138,12 +181,12 @@ const ExtensionChip: React.FC<{
   return (
     <button
       type="button"
-      onClick={() => void ext.openAuthModal()}
-      disabled={ext.isBusy}
+      onClick={() => void portal.openAuthModal()}
+      disabled={portal.isBusy}
       className={cn(base, "border border-outline text-primary disabled:opacity-60")}
     >
-      <Link2 className="h-4 w-4" />
-      {ext.isBusy ? "확인 중…" : "포털 연동"}
+      <Link2 className="h-3.5 w-3.5 medium:h-4 medium:w-4" />
+      {portal.isBusy ? "확인 중…" : "포털 연동"}
     </button>
   );
 };

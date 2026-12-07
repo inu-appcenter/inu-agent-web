@@ -256,7 +256,9 @@ export function useAgentStream() {
   }, []);
   useEffect(() => {
     // 앱 웹뷰에서 직접 실행되는 경우(iframe 부모 없음) 앱에 지원 기능을 직접 확인한다.
-    if (!(window as any).ReactNativeWebView) return;
+    const hasIframeParent =
+      typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+    if (hasIframeParent || !(window as any).ReactNativeWebView) return;
     void agentWebBridge
       .sendAction("getAgentCapabilities", null, 4000)
       .then((res) => {
@@ -461,9 +463,57 @@ export function useAgentStream() {
     );
   }, [currentRoomId]);
 
+  const armPendingActionTimeout = useCallback(
+    (action: ClientActionInstruction, targetRoomId: string, targetMsgId: string) => {
+      if (pendingActionTimerRef.current) {
+        clearTimeout(pendingActionTimerRef.current);
+      }
+      const timeoutMs =
+        action.protocol === "BROWSER_ACTION" ? BROWSER_ACTION_TIMEOUT_MS + 5000 : 50000;
+      pendingActionTimerRef.current = setTimeout(() => {
+        if (hasPendingActionRef.current) {
+          hasPendingActionRef.current = false;
+          setIsLoading(false);
+          setRooms((prev) =>
+            prev.map((r) => {
+              if (r.id !== targetRoomId) return r;
+              return {
+                ...r,
+                messages: r.messages.map((msg) => {
+                  if (msg.id !== targetMsgId) return msg;
+                  return {
+                    ...msg,
+                    content:
+                      "기기 연동 응답 시간이 초과되었습니다. 포털 연동 상태를 확인한 뒤 다시 시도해 주세요.",
+                    toolStatuses: (msg.toolStatuses || []).filter(
+                      (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                    ),
+                    timeline: (msg.timeline || []).filter(
+                      (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                    ),
+                    cards: [
+                      {
+                        card_type: "COMPONENT_CARD",
+                        type: "PORTAL_AUTH_REQUIRED",
+                        title: "포털 계정 연동 확인",
+                        data: { clientContext: clientContextRef.current || undefined },
+                      } as GenerativeCard,
+                    ],
+                    isStreaming: false,
+                  };
+                }),
+              };
+            }),
+          );
+        }
+      }, timeoutMs);
+    },
+    [],
+  );
+
   /**
    * 서버가 발행한 ClientActionInstruction(ERP, LMS, 도서관, BROWSER_SNAPSHOT 등)을
-   * 단말기 브릿지(RN WebView / iframe parent / Chrome Extension)로 전달합니다.
+   * 단말기 브릿지(iframe parent / RN WebView / Chrome Extension)로 전달합니다.
    * 브릿지가 없는 일반 웹 환경이면 false를 반환해 호출부가 안내 카드를 표시하도록 합니다.
    */
   const dispatchClientAction = useCallback(
@@ -473,12 +523,14 @@ export function useAgentStream() {
       targetRoomId: string,
       targetMsgId: string,
     ): boolean => {
-      const hasNative = Boolean((window as any).ReactNativeWebView);
+      // Android WebView는 child iframe에도 window.ReactNativeWebView를 노출하므로
+      // iframe 부모가 있으면 반드시 부모(inu-portal-web) 중계를 우선한다.
       const hasIframeParent =
         typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
-      const hasExtension = isExtensionAgentEnvironment();
+      const hasNative = !hasIframeParent && Boolean((window as any).ReactNativeWebView);
+      const hasExtension = !hasIframeParent && !hasNative && isExtensionAgentEnvironment();
 
-      if (!hasNative && !hasIframeParent && !hasExtension) {
+      if (!hasIframeParent && !hasNative && !hasExtension) {
         return false;
       }
 
@@ -562,16 +614,7 @@ export function useAgentStream() {
         }
       }
 
-      if (hasNative) {
-        (window as any).ReactNativeWebView.postMessage(
-          JSON.stringify({
-            type: "executeAgentAction",
-            payload: { instruction: action },
-            requestId: action.action_id,
-            sessionId: targetRoomId,
-          }),
-        );
-      } else if (hasIframeParent) {
+      if (hasIframeParent) {
         window.parent.postMessage(
           {
             type: "EXECUTE_AGENT_ACTION",
@@ -580,6 +623,15 @@ export function useAgentStream() {
             sessionId: targetRoomId,
           },
           "*",
+        );
+      } else if (hasNative) {
+        (window as any).ReactNativeWebView.postMessage(
+          JSON.stringify({
+            type: "executeAgentAction",
+            payload: { instruction: action },
+            requestId: action.action_id,
+            sessionId: targetRoomId,
+          }),
         );
       } else if (hasExtension) {
         void agentWebBridge
@@ -705,6 +757,7 @@ export function useAgentStream() {
           isMobileAppEnvironment() || Boolean(clientContextRef.current?.isApp);
 
         if (!actionResult.success && actionResult.error_code === "AUTH_CANCELLED") {
+          hasPendingActionRef.current = false;
           setRooms((prev) =>
             prev.map((r) =>
               r.id !== targetRoomId
@@ -717,12 +770,57 @@ export function useAgentStream() {
                             ...msg,
                             content:
                               "포털 연동이 취소되었습니다. 아래 버튼을 눌러 언제든 다시 연동할 수 있어요.",
+                            toolStatuses: (msg.toolStatuses || []).filter(
+                              (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                            ),
+                            timeline: (msg.timeline || []).filter(
+                              (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                            ),
                             cards: [
                               {
                                 card_type: "COMPONENT_CARD",
                                 type: "PORTAL_AUTH_REQUIRED",
                                 title: "포털 계정 연동이 필요해요",
-                                data: {},
+                                data: { clientContext: clientContextRef.current || undefined },
+                              } as GenerativeCard,
+                            ],
+                            isStreaming: false,
+                          }
+                        : msg
+                    ),
+                  }
+            )
+          );
+          setIsLoading(false);
+          return;
+        }
+
+        if (!actionResult.success && actionResult.error_code === "CONSENT_REQUIRED") {
+          hasPendingActionRef.current = false;
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id !== targetRoomId
+                ? r
+                : {
+                    ...r,
+                    messages: r.messages.map((msg) =>
+                      msg.id === targetMsgId
+                        ? {
+                            ...msg,
+                            content:
+                              "포털 정보 불러오기 동의가 필요합니다. 동의 후 다시 시도해 주세요.",
+                            toolStatuses: (msg.toolStatuses || []).filter(
+                              (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                            ),
+                            timeline: (msg.timeline || []).filter(
+                              (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_"),
+                            ),
+                            cards: [
+                              {
+                                card_type: "COMPONENT_CARD",
+                                type: "PORTAL_AUTH_REQUIRED",
+                                title: "포털 계정 연동 확인",
+                                data: { clientContext: clientContextRef.current || undefined },
                               } as GenerativeCard,
                             ],
                             isStreaming: false,
@@ -786,7 +884,7 @@ export function useAgentStream() {
                                   card_type: "COMPONENT_CARD",
                                   type: "PORTAL_AUTH_REQUIRED",
                                   title: "포털 계정 연동이 필요해요",
-                                  data: {},
+                                  data: { clientContext: clientContextRef.current || undefined },
                                 } as GenerativeCard,
                               ],
                               isStreaming: false,
@@ -1010,6 +1108,7 @@ export function useAgentStream() {
                   );
                   if (dispatched) {
                     dispatchedChainedAction = true;
+                    armPendingActionTimeout(chainedAction, targetRoomId, targetMsgId);
                   }
                 } else if (event.event_type === "TOKEN" && event.content) {
                   setRooms((prev) =>
@@ -1110,6 +1209,36 @@ export function useAgentStream() {
         if (payload?.direction === "ext-to-web") {
           return;
         }
+        if (payload?.type === "AGENT_ACTION_WAITING_USER") {
+          if (pendingActionTimerRef.current) {
+            clearTimeout(pendingActionTimerRef.current);
+            pendingActionTimerRef.current = null;
+          }
+          return;
+        }
+        if (payload?.type === "AGENT_ACTION_RESUMED") {
+          const pending = lastPendingInstructionRef.current;
+          if (pending && hasPendingActionRef.current) {
+            const meta = actionMetaMapRef.current.get(pending.action_id);
+            armPendingActionTimeout(
+              pending,
+              meta?.roomId || currentRoomIdRef.current,
+              meta?.msgId || lastAssistantMsgIdRef.current,
+            );
+          }
+          return;
+        }
+        if (payload?.type === "PORTAL_AUTH_COMPLETED") {
+          if (!clientContextRef.current) {
+            clientContextRef.current = {};
+          }
+          clientContextRef.current.portal = {
+            linked: Boolean(payload.linked),
+            studentId: typeof payload.studentId === "string" ? payload.studentId : "",
+          };
+          setClientContext({ ...clientContextRef.current });
+          return;
+        }
         if (payload?.type === "HOST_COMMAND") {
           if (payload.action === "TRIGGER_OPEN") {
             createNewRoom();
@@ -1144,7 +1273,7 @@ export function useAgentStream() {
 
     const handleFocusOrVisible = () => {
       if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "GET_CLIENT_CONTEXT" }, "*");
+        window.parent.postMessage({ type: "GET_CLIENT_CONTEXT", forceRefresh: true }, "*");
       }
     };
 
@@ -1554,44 +1683,7 @@ export function useAgentStream() {
                 }
 
                 // Safety timeout guard (50s) if device bridge doesn't respond (45s relay + 35s ERP SSO budget)
-                if (pendingActionTimerRef.current) clearTimeout(pendingActionTimerRef.current);
-                pendingActionTimerRef.current = setTimeout(() => {
-                  if (hasPendingActionRef.current) {
-                    hasPendingActionRef.current = false;
-                    setIsLoading(false);
-                    setRooms((prev) =>
-                      prev.map((r) => {
-                        if (r.id !== currentRoomId) return r;
-                        return {
-                          ...r,
-                          messages: r.messages.map((msg) => {
-                            if (msg.id !== assistantMsgId) return msg;
-                            return {
-                              ...msg,
-                              content:
-                                "기기 연동 응답 시간이 초과되었습니다. 포털 연동 상태를 확인한 뒤 다시 시도해 주세요.",
-                              toolStatuses: (msg.toolStatuses || []).filter(
-                                (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_")
-                              ),
-                              timeline: (msg.timeline || []).filter(
-                                (t) => t.id !== "p2p_action_waiting" && !t.id.startsWith("action_")
-                              ),
-                              cards: [
-                                {
-                                  card_type: "COMPONENT_CARD",
-                                  type: "PORTAL_AUTH_REQUIRED",
-                                  title: "포털 계정 연동 확인",
-                                  data: {},
-                                } as GenerativeCard,
-                              ],
-                              isStreaming: false,
-                            };
-                          }),
-                        };
-                      })
-                    );
-                  }
-                }, action.protocol === "BROWSER_ACTION" ? BROWSER_ACTION_TIMEOUT_MS + 5000 : 50000);
+                armPendingActionTimeout(action, currentRoomId, assistantMsgId);
               } else if (event.event_type === "DONE") {
                 if (!hasPendingActionRef.current) {
                   setIsLoading(false);
@@ -1650,6 +1742,12 @@ export function useAgentStream() {
     [sendMessage],
   );
 
+  const refreshClientContext = useCallback(() => {
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "GET_CLIENT_CONTEXT", forceRefresh: true }, "*");
+    }
+  }, []);
+
   return {
     rooms,
     currentRoom,
@@ -1667,6 +1765,7 @@ export function useAgentStream() {
     useTaskRuntime: USE_TASK_RUNTIME,
     clientTenant,
     clientContext,
+    refreshClientContext,
     aiState,
     setAiState,
     recognizedText,

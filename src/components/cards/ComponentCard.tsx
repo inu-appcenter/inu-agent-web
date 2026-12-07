@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ComponentCardData } from "../../types/agent";
 import {
   AlertCircle,
@@ -14,7 +14,6 @@ import {
   LogIn,
   Puzzle,
   RotateCcw,
-  ShieldCheck,
   Smartphone,
   Users,
 } from "lucide-react";
@@ -186,7 +185,7 @@ const LibrarySeatConfirmCard: React.FC<CardProps> = ({ cardData, onConfirmAction
             {rName} <span className="text-primary">{sNo}좌석</span>
           </div>
         </div>
-        <CardNote icon={ShieldCheck}>
+        <CardNote>
           버튼을 누르면 INTIP 앱의 보안 세션으로 학산도서관 좌석 배정을 바로 신청해요.
         </CardNote>
       </CardBody>
@@ -241,7 +240,7 @@ const StudyRoomConfirmCard: React.FC<CardProps> = ({ cardData }) => {
           <dt className="text-on-surface-variant">시간</dt>
           <dd className="tabular-nums text-on-surface">{timeStr}</dd>
         </dl>
-        <CardNote icon={ShieldCheck}>
+        <CardNote>
           버튼을 누르면 INTIP 앱의 보안 세션으로 학산도서관 스터디룸 예약을 바로 접수해요.
         </CardNote>
       </CardBody>
@@ -447,6 +446,19 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
   const isApp = isMobileAppEnvironment(cardData.clientContext);
   const [isExtension, setIsExtension] = useState<boolean>(() => isExtensionAgentEnvironment());
   const isMobileBrowser = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const waitingAuthRef = useRef(false);
+
+  useEffect(() => {
+    const handlePortalAuthCompleted = (event: MessageEvent) => {
+      const data = typeof event.data === "string" ? (() => { try { return JSON.parse(event.data); } catch { return null; } })() : event.data;
+      if (data?.type === "PORTAL_AUTH_COMPLETED" && data.linked && waitingAuthRef.current) {
+        waitingAuthRef.current = false;
+        onRetry?.(lastUserQuery);
+      }
+    };
+    window.addEventListener("message", handlePortalAuthCompleted);
+    return () => window.removeEventListener("message", handlePortalAuthCompleted);
+  }, [lastUserQuery, onRetry]);
 
   useEffect(() => {
     if (isApp || isExtension) return;
@@ -475,7 +487,13 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
       void handleOpenExtensionAuth();
       return;
     }
-    // 1) 모바일 네이티브 브릿지 (앱 직송)
+    // 1) iframe 안(inu-portal-web)에서는 부모의 포털 연동 모달 하나만 연다.
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      waitingAuthRef.current = true;
+      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      return;
+    }
+    // 2) 단독 모바일 앱 웹뷰
     if ((window as any).ReactNativeWebView) {
       (window as any).ReactNativeWebView.postMessage(
         JSON.stringify({
@@ -483,16 +501,10 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
           payload: { path: "/mypage/portal", url: "/mypage/portal" },
         }),
       );
-      (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "openPortalAccountModal" }));
+      return;
     }
-    // 2) 부모창 iframe 통신 (inu-portal-web)
-    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "INTIP_NAVIGATE", url: "/mypage/portal" }, "*");
-      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
-    }
-    // 3) 자체 내비게이션 및 창 이벤트
+    // 3) 일반 웹 폴백
     handleAppNavigation("/mypage/portal");
-    window.dispatchEvent(new CustomEvent("openPortalAccountModal"));
   };
 
   // 5-A. 모바일 앱·PC 확장 둘 다 없는 일반 PC 브라우저
@@ -573,7 +585,7 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
       <CardHeader icon={KeyRound} title="포털 계정을 한 번 연동해 주세요" tone="tertiary" />
       <CardBody className="space-y-3 pb-2 pt-1">
         <p className="text-body-md text-on-surface-variant">학적, 이러닝 과제, 도서관 정보를 보려면 처음 한 번 연동이 필요해요.</p>
-        <CardNote icon={ShieldCheck}>{storageNotice}</CardNote>
+        <CardNote>{storageNotice}</CardNote>
       </CardBody>
       <CardActions>
         {onRetry && (
@@ -594,7 +606,29 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
 // 6. 학적 조회 일시 실패 (ACADEMIC_FETCH_FAILED)
 const AcademicFetchFailedCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery }) => {
   const detail = cardData.message || "포털 또는 학교 ERP 응답을 확인하지 못했습니다.";
-  const isExt = !isMobileAppEnvironment(cardData.clientContext) && isExtensionAgentEnvironment();
+  const isApp = isMobileAppEnvironment(cardData.clientContext);
+  const isExt = !isApp && isExtensionAgentEnvironment();
+
+  const handleRelink = async () => {
+    if (isExt) {
+      const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+      if (res.success && onRetry) onRetry(lastUserQuery);
+      return;
+    }
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      return;
+    }
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: "navigateTo",
+          payload: { path: "/mypage/portal", url: "/mypage/portal" },
+        }),
+      );
+    }
+  };
+
   return (
     <ResultCard label="학적 정보 조회 실패">
       <CardHeader icon={AlertCircle} title="포털에서 학적 정보를 가져오지 못했어요" tone="error" />
@@ -605,14 +639,8 @@ const AcademicFetchFailedCard: React.FC<CardProps> = ({ cardData, onRetry, lastU
         <p className="text-body-sm text-on-surface-variant">{detail}</p>
       </CardBody>
       <CardActions>
-        {isExt && (
-          <Button
-            variant="text"
-            onClick={async () => {
-              const res = await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
-              if (res.success && onRetry) onRetry(lastUserQuery);
-            }}
-          >
+        {(isExt || isApp) && (
+          <Button variant="text" onClick={() => void handleRelink()}>
             <KeyRound />
             포털 다시 연동
           </Button>
