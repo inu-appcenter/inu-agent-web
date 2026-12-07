@@ -14,6 +14,7 @@ interface ChatInputProps {
   onLogoClick?: () => void;
   isFloating?: boolean;
   className?: string;
+  draft?: { text: string; nonce: number } | null;
 }
 
 const MAX_TEXTAREA = 160;
@@ -34,6 +35,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onLogoClick,
   isFloating = false,
   className = "",
+  draft = null,
 }) => {
   const [input, setInput] = useState("");
   const [isFocused, setIsFocused] = useState(false);
@@ -64,6 +66,20 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, MAX_TEXTAREA)}px`;
   };
+
+  useEffect(() => {
+    if (!draft) return;
+    setInput(draft.text);
+    const frameId = requestAnimationFrame(() => {
+      resize();
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      const end = draft.text.length;
+      ta.setSelectionRange(end, end);
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [draft?.nonce]);
 
   const send = () => {
     const text = input.trim();

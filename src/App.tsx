@@ -56,6 +56,11 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
+  const [inputDraft, setInputDraft] = useState<{ text: string; nonce: number } | null>(null);
+
+  const handlePrefillPrompt = useCallback((prompt: string) => {
+    setInputDraft({ text: prompt, nonce: Date.now() });
+  }, []);
 
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const prevMsgLengthRef = useRef(currentRoom.messages.length);
@@ -298,7 +303,7 @@ export default function App() {
             <div className="flex w-full max-w-reading flex-1 shrink-0 flex-col items-center">
               <HomeScreen
                 key={currentRoomId}
-                onSelect={(prompt) => sendMessage(prompt)}
+                onSelect={handlePrefillPrompt}
                 accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
               />
             </div>
@@ -354,6 +359,7 @@ export default function App() {
           isLoading={isLoading}
           onStopGeneration={stopGeneration}
           placeholder="챗불이 에이전트에게 물어보기"
+          draft={inputDraft}
           onLogoClick={isFloatingMode ? () => setAiState(aiState === "expanded" ? "answering" : "expanded") : undefined}
         />
       </main>
