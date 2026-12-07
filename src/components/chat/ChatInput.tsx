@@ -110,7 +110,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       className={cn(
-        "surface-float flex min-h-14 cursor-text items-end gap-1 rounded-shape-xl p-2 shadow-elev-2 transition-shadow duration-short-4 ease-standard",
+        // 플로팅(iframe)에서는 블러가 호스트 화면에 닿지 않아 뒤 글자가 비친다. 불투명하게 칠한다.
+        isFloating ? "bg-surface-container-high" : "surface-float",
+        "flex min-h-14 cursor-text items-end gap-1 rounded-shape-xl p-2 shadow-elev-2 transition-shadow duration-short-4 ease-standard",
         isFocused && "shadow-elev-3 outline outline-2 -outline-offset-2 outline-primary/50",
       )}
     >
