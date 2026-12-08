@@ -32,6 +32,13 @@ function readNavCollapsed(): boolean {
 }
 
 export default function App() {
+  const [inputDraft, setInputDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const expandRequestRef = useRef<() => void>(() => {});
+
+  const handlePrefillPrompt = useCallback((prompt: string) => {
+    setInputDraft({ text: prompt, nonce: Date.now() });
+  }, []);
+
   const {
     rooms,
     currentRoom,
@@ -52,7 +59,11 @@ export default function App() {
     setAiState,
     recognizedText,
     setRecognizedText,
-  } = useAgentStream();
+    flushRoomsToStorage,
+  } = useAgentStream({
+    onHandoffDraft: handlePrefillPrompt,
+    onRequestExpand: () => expandRequestRef.current(),
+  });
 
   const windowClass = useWindowClass();
   const { preference: themePreference, setPreference: setThemePreference } = useThemePreference();
@@ -62,11 +73,6 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
-  const [inputDraft, setInputDraft] = useState<{ text: string; nonce: number } | null>(null);
-
-  const handlePrefillPrompt = useCallback((prompt: string) => {
-    setInputDraft({ text: prompt, nonce: Date.now() });
-  }, []);
 
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const prevMsgLengthRef = useRef(currentRoom.messages.length);
@@ -197,13 +203,45 @@ export default function App() {
     window.history.replaceState(window.history.state, "", url);
   }, [hasMessages]);
 
-  const isFloatingMode = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("mode") === "floating" || (window.parent && window.parent !== window);
-  }, []);
-
   const hasIframeParent =
     typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+
+  const { isFloatingMode, isEmbeddedFullscreen, supportsExternalExpand } = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const modeParam = params.get("mode");
+    const handoffParam = params.get("handoff");
+    return {
+      isFloatingMode: modeParam === "floating" || (!modeParam && hasIframeParent),
+      isEmbeddedFullscreen: modeParam === "fullscreen" && hasIframeParent,
+      supportsExternalExpand: Boolean(handoffParam && ["webview", "tab", "route"].includes(handoffParam)),
+    };
+  }, [hasIframeParent]);
+
+  const handleExpandFromFloating = useCallback(
+    (draft?: string) => {
+      if (isLoading) return;
+      if (supportsExternalExpand && hasIframeParent) {
+        flushRoomsToStorage();
+        const snapshotRoom = rooms.find((r) => r.id === currentRoomId);
+        window.parent.postMessage(
+          {
+            type: "AI_EXPAND_TO_FULLSCREEN",
+            payload: {
+              roomId: currentRoomId,
+              room: snapshotRoom,
+              draft: (draft ?? "").trim(),
+            },
+          },
+          "*",
+        );
+        return;
+      }
+      setAiState("expanded");
+    },
+    [currentRoomId, flushRoomsToStorage, hasIframeParent, isLoading, rooms, setAiState, supportsExternalExpand],
+  );
+
+  expandRequestRef.current = () => handleExpandFromFloating();
 
   const isIntipApp =
     isMobileAppEnvironment(clientContext || undefined) ||
@@ -391,7 +429,8 @@ export default function App() {
           onSendMessage={sendMessage}
           onConfirmTask={respondToConfirmation}
           onClose={() => setAiState("closed")}
-          onExpand={() => setAiState("expanded")}
+          onExpand={handleExpandFromFloating}
+          isExpandDisabled={isLoading}
           onCollapse={() => setAiState("answering")}
           onRetry={() => {
             if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
@@ -432,7 +471,13 @@ export default function App() {
           onNewChat={handleNewChat}
           onOpenSettings={openSettings}
           portal={portalSession}
-          onCloseFloating={isFloatingMode ? () => setAiState("closed") : undefined}
+          onCloseFloating={
+            isFloatingMode
+              ? () => setAiState("closed")
+              : isEmbeddedFullscreen
+                ? () => window.parent.postMessage({ type: "AGENT_CLOSE" }, "*")
+                : undefined
+          }
         />
 
         {extensionSession.contextInvalidated && (

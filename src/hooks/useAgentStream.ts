@@ -21,6 +21,63 @@ const agentWebBridge = createWebBridgeClient({
 const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
+function readRoomsFromStorage(): ChatRoom[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeRoomsLists(
+  base: ChatRoom[],
+  incoming: ChatRoom[],
+  protectedStreamingRoomId?: string,
+): ChatRoom[] {
+  if (incoming.length === 0) return base;
+  const baseMap = new Map(base.map((r) => [r.id, r]));
+  const result: ChatRoom[] = [];
+  const seen = new Set<string>();
+
+  for (const inc of incoming) {
+    if (!inc || !inc.id) continue;
+    seen.add(inc.id);
+    const existing = baseMap.get(inc.id);
+    if (!existing) {
+      result.push(inc);
+      continue;
+    }
+    if (protectedStreamingRoomId && inc.id === protectedStreamingRoomId) {
+      result.push(existing);
+      continue;
+    }
+    const existingStreaming = existing.messages.some((m) => m.isStreaming);
+    if (existingStreaming && inc.messages.length <= existing.messages.length) {
+      result.push(existing);
+    } else if (inc.messages.length > existing.messages.length) {
+      result.push(inc);
+    } else if (
+      inc.messages.length === existing.messages.length &&
+      inc.messages.length > 0 &&
+      !inc.messages.some((m) => m.isStreaming)
+    ) {
+      result.push(inc);
+    } else {
+      result.push(existing);
+    }
+  }
+
+  for (const b of base) {
+    if (!seen.has(b.id)) {
+      result.push(b);
+    }
+  }
+  return result;
+}
+
 function cardSignature(card: GenerativeCard): string {
   const c = card as unknown as Record<string, unknown>;
   const type = String(c.card_type || c.type || "");
@@ -175,18 +232,17 @@ function sanitizeActionCallbackData(data: unknown): unknown {
   return data;
 }
 
-export function useAgentStream() {
+export interface UseAgentStreamOptions {
+  onHandoffDraft?: (draft: string) => void;
+  onRequestExpand?: () => void;
+}
+
+export function useAgentStream(options?: UseAgentStreamOptions) {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
   const [rooms, setRooms] = useState<ChatRoom[]>(() => {
-    let initialRooms: ChatRoom[] = [];
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) initialRooms = parsed;
-      }
-    } catch (e) {
-      console.warn("로컬 대화방 로드 실패:", e);
-    }
+    const initialRooms = readRoomsFromStorage();
     // 요구사항 7: 앱 최초 진입 시 항상 새로운 대화(메인 화면)로 시작
     const emptyRoom = initialRooms.find((r) => r.messages.length === 0);
     if (!emptyRoom) {
@@ -202,10 +258,17 @@ export function useAgentStream() {
   });
 
   const [currentRoomId, setCurrentRoomId] = useState<string>(() => {
+    const requestedRoomId =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("roomId") : null;
+    if (requestedRoomId && rooms.some((r) => r.id === requestedRoomId)) {
+      return requestedRoomId;
+    }
     const emptyRoom = rooms.find((r) => r.messages.length === 0);
     return emptyRoom ? emptyRoom.id : (rooms[0]?.id || generateUUID());
   });
   const [isLoading, setIsLoading] = useState(false);
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
   const [clientTenant, setClientTenant] = useState<string>("INTIP");
   const [clientContext, setClientContext] = useState<Record<string, any> | null>(null);
   const [aiState, setAiStateState] = useState<AIState>(() => {
@@ -367,6 +430,53 @@ export function useAgentStream() {
       console.warn("로컬 대화방 저장 실패:", e);
     }
   }, [rooms]);
+
+  // Sync rooms updated in another WebView or browser tab
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (Array.isArray(parsed)) {
+          setRooms((prev) =>
+            mergeRoomsLists(prev, parsed, isLoadingRef.current ? currentRoomIdRef.current : undefined),
+          );
+        }
+      } catch {
+        // 무시
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
+  const flushRoomsToStorage = useCallback(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(roomsRef.current));
+    } catch (e) {
+      console.warn("로컬 대화방 동기 저장 실패:", e);
+    }
+  }, []);
+
+  const applyHandoffRoom = useCallback((roomId?: string, room?: ChatRoom, draft?: string) => {
+    if (room && room.id) {
+      setRooms((prev) => mergeRoomsLists(prev, [room]));
+      setCurrentRoomId(room.id);
+      currentRoomIdRef.current = room.id;
+    } else if (roomId) {
+      const stored = readRoomsFromStorage();
+      if (stored.length > 0) {
+        setRooms((prev) => mergeRoomsLists(prev, stored));
+      }
+      if (stored.some((r) => r.id === roomId) || roomsRef.current.some((r) => r.id === roomId)) {
+        setCurrentRoomId(roomId);
+        currentRoomIdRef.current = roomId;
+      }
+    }
+    if (typeof draft === "string" && draft.trim()) {
+      optionsRef.current?.onHandoffDraft?.(draft);
+    }
+  }, []);
 
   const currentRoom = rooms.find((r) => r.id === currentRoomId) || rooms[0];
 
@@ -1239,25 +1349,40 @@ export function useAgentStream() {
           setClientContext({ ...clientContextRef.current });
           return;
         }
+        if (payload?.type === "INTIP_HANDOFF_ROOM") {
+          applyHandoffRoom(payload.roomId, payload.room, payload.draft);
+          return;
+        }
         if (payload?.type === "HOST_COMMAND") {
           if (payload.action === "TRIGGER_OPEN") {
+            const stored = readRoomsFromStorage();
+            if (stored.length > 0) {
+              setRooms((prev) => mergeRoomsLists(prev, stored));
+            }
             createNewRoom();
             setRecognizedText("");
             setAiStateState("listening");
             notifyParentStateChange("listening");
           } else if (payload.action === "RESUME") {
             // 게시물 조회 후 복귀 시: 대화방을 새로 만들지 않고 기존 대화 세션 그대로 복원
+            const stored = readRoomsFromStorage();
             setRooms((prev) => {
-              const activeRoom = prev.find((r) => r.id === currentRoomIdRef.current);
+              const merged = stored.length > 0 ? mergeRoomsLists(prev, stored) : prev;
+              const activeRoom = merged.find((r) => r.id === currentRoomIdRef.current);
               const targetState: AIState = payload.state || (activeRoom && activeRoom.messages.length > 0 ? "expanded" : "listening");
               setAiStateState(targetState);
               notifyParentStateChange(targetState);
-              return prev;
+              return merged;
             });
           } else if (payload.action === "FORCE_CLOSE") {
             setAiStateState("closed");
             setRecognizedText("");
             createNewRoom();
+          } else if (payload.action === "HANDOFF_CLOSE") {
+            setAiStateState("closed");
+            setRecognizedText("");
+          } else if (payload.action === "REQUEST_EXPAND") {
+            optionsRef.current?.onRequestExpand?.();
           } else if (payload.action === "SET_EXPANDED") {
             setAiStateState("expanded");
             notifyParentStateChange("expanded");
@@ -1770,5 +1895,6 @@ export function useAgentStream() {
     setAiState,
     recognizedText,
     setRecognizedText,
+    flushRoomsToStorage,
   };
 }

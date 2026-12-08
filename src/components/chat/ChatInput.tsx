@@ -9,7 +9,9 @@ interface ChatInputProps {
   onStopGeneration?: () => void;
   placeholder?: string;
   autoFocus?: boolean;
-  onExpand?: () => void;
+  onExpand?: (draft?: string) => void;
+  expandDisabled?: boolean;
+  onDraftChange?: (text: string) => void;
   onClose?: () => void;
   onLogoClick?: () => void;
   isFloating?: boolean;
@@ -31,6 +33,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   placeholder = "챗불이 에이전트에게 물어보기",
   autoFocus = true,
   onExpand,
+  expandDisabled = false,
+  onDraftChange,
   onClose,
   onLogoClick,
   isFloating = false,
@@ -86,6 +90,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!text || isLoading) return;
     onSendMessage(text);
     setInput("");
+    onDraftChange?.("");
     requestAnimationFrame(resize);
   };
 
@@ -113,13 +118,15 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!dragging.current) return;
     dragging.current = false;
     const dy = e.clientY - dragStartY.current;
-    if (dy < -30 && onExpand) onExpand();
+    if (dy < -30 && onExpand && !expandDisabled) onExpand(input.trim());
     else if (dy > 35 && onClose) onClose();
     else textareaRef.current?.focus();
   };
 
   const canSend = input.trim().length > 0;
   const logoAction = onLogoClick ?? onExpand;
+  const isLogoExpandOnly = !onLogoClick && Boolean(onExpand);
+  const logoDisabled = isLogoExpandOnly && Boolean(expandDisabled);
 
   const pill = (
     <div
@@ -135,13 +142,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       {logoAction ? (
         <button
           type="button"
+          disabled={logoDisabled}
           onClick={(e) => {
             e.stopPropagation();
-            logoAction();
+            if (logoDisabled) return;
+            if (onLogoClick) onLogoClick();
+            else onExpand?.(input.trim());
           }}
           aria-label="전체 화면으로 펼치기"
           title="전체 화면으로 펼치기"
-          className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+          className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-45"
         >
           <img src={chatbotLogo} alt="" className="h-7 w-7" />
         </button>
@@ -158,6 +168,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         aria-label="질문 입력"
         onChange={(e) => {
           setInput(e.target.value);
+          onDraftChange?.(e.target.value);
           resize();
         }}
         onFocus={() => setIsFocused(true)}
