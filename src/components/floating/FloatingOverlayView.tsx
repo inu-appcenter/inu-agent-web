@@ -16,7 +16,8 @@ interface FloatingOverlayViewProps {
   onSendMessage: (text: string) => void;
   onConfirmTask?: (approved: boolean) => void;
   onClose: () => void;
-  onExpand: () => void;
+  onExpand: (draft?: string) => void;
+  isExpandDisabled?: boolean;
   /** 전체 화면에서 되돌아올 때 쓴다. 전체 화면은 App이 따로 그리므로 여기서는 쓰지 않는다. */
   onCollapse: () => void;
   onRetry?: () => void;
@@ -44,10 +45,12 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   onConfirmTask,
   onClose,
   onExpand,
+  isExpandDisabled,
   onRetry,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const prevMsgLengthRef = useRef(messages.length);
+  const draftRef = useRef("");
 
   const handleRetryAction = useCallback(
     (q?: string, lastUserQuery?: string) => {
@@ -86,6 +89,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
 
   const sheetOpen = (aiState === "answering" || aiState === "thinking") && messages.length > 0;
   const isGenerating = Boolean(currentMessage?.isStreaming || aiState === "thinking");
+  const expandDisabled = Boolean(isExpandDisabled ?? isGenerating);
 
   // 손잡이 끌기: 위로 → 전체 화면, 아래로 → 닫기, 짧게 누르기 → 전체 화면
   const dragStartY = useRef(0);
@@ -103,9 +107,13 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
     if (!dragging.current) return;
     dragging.current = false;
     const dy = e.clientY - dragStartY.current;
-    if (dy < -35) onExpand();
-    else if (dy > 40) onClose();
-    else if (Math.abs(dy) < 6) onExpand();
+    if (dy < -35) {
+      if (!expandDisabled) onExpand(draftRef.current.trim());
+    } else if (dy > 40) {
+      onClose();
+    } else if (Math.abs(dy) < 6 && !expandDisabled) {
+      onExpand(draftRef.current.trim());
+    }
   };
 
   const handleMessageSubmit = (text: string) => {
@@ -145,7 +153,14 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
               </div>
               <div className="flex items-center gap-1 pl-5 pr-1">
                 <h2 className="flex-1 truncate text-title-sm text-on-surface-variant">챗불이 에이전트</h2>
-                <IconButton label="전체 화면으로 보기" size="sm" onClick={onExpand}>
+                <IconButton
+                  label="전체 화면으로 보기"
+                  size="sm"
+                  disabled={expandDisabled}
+                  onClick={() => {
+                    if (!expandDisabled) onExpand(draftRef.current.trim());
+                  }}
+                >
                   <Maximize2 className="h-5 w-5" />
                 </IconButton>
                 <IconButton label="닫기" size="sm" onClick={onClose}>
@@ -189,6 +204,10 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
         placeholder="챗불이 에이전트에게 물어보기"
         autoFocus={true}
         onExpand={onExpand}
+        expandDisabled={expandDisabled}
+        onDraftChange={(text) => {
+          draftRef.current = text;
+        }}
         onClose={onClose}
         isFloating={true}
       />
