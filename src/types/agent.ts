@@ -142,6 +142,16 @@ export interface ConfirmationPayload {
   details: { label: string; value: string }[];
   confirm_label: string;
   cancel_label: string;
+  /** 승인 대상이 단말기 화면의 요소면 그 위치 (작업 화면에서 강조) */
+  browser_target?: { tab_key: string; ref: string; label?: string } | null;
+}
+
+/** 에이전트가 학생 단말기의 학교 사이트 화면을 쓴 기록 (작업 화면 카드) */
+export interface BrowserSessionInfo {
+  /** 단말기 작업 화면 키 = 서버 Task ID */
+  taskId: string;
+  lastUrl?: string;
+  lastStep: string;
 }
 
 export interface PlanItem {
@@ -168,6 +178,8 @@ export interface ChatMessage {
   confirmationState?: "pending" | "approved" | "rejected";
   /** 여러 단계 작업의 할 일 목록 */
   plan?: PlanItem[];
+  /** 단말기 작업 화면 (실시간 보기 · 넘겨받기) */
+  browserSession?: BrowserSessionInfo;
 }
 
 export interface ChatRoom {

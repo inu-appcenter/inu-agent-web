@@ -13,6 +13,12 @@ import {
   ClientActionResult,
   AIState,
 } from "../types/agent";
+import {
+  registerHandBackHandler,
+  setViewerSupported,
+  siteNameFromUrl,
+  startViewerStateListener,
+} from "../utils/agentViewer";
 
 const agentWebBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -116,16 +122,8 @@ const BROWSER_ACTION_TIMEOUT_MS = 90_000;
 
 /** 단말기 브라우저 조작 상태 문구 */
 function browserActionStatusTitle(action: ClientActionInstruction): string {
-  const body = (action.request?.body || {}) as { op?: string };
-  let host = "학교 사이트";
-  try {
-    host = new URL(action.request.url).hostname.replace(/\.inu\.ac\.kr$/, "") || host;
-  } catch {
-    // 무시
-  }
-  const site =
-    host === "starinu" ? "STARinU" : host === "portal" || host === "erp" ? "포털" : host === "lms" ? "이러닝"
-      : host === "lib" ? "도서관" : host === "job" ? "취업경력개발원" : host === "www" ? "학교 홈페이지" : host;
+  const body = (action.request?.body || {}) as { op?: string; currentUrl?: string };
+  const site = siteNameFromUrl(action.request?.url || body.currentUrl);
   switch (body.op) {
     case "open":
       return `${site} 페이지를 여는 중입니다...`;
@@ -137,6 +135,8 @@ function browserActionStatusTitle(action: ClientActionInstruction): string {
       return `${site} 화면에서 항목을 고르는 중입니다...`;
     case "back":
       return `${site} 이전 페이지로 돌아가는 중입니다...`;
+    case "read":
+      return `${site} 화면을 다시 확인하는 중입니다...`;
     default:
       return `${site}에서 작업 중입니다...`;
   }
@@ -306,6 +306,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         .then((res) => {
           const caps = (res?.data as { capabilities?: unknown } | undefined)?.capabilities;
           extensionCapabilitiesRef.current = Array.isArray(caps) ? caps.map(String) : [];
+          setViewerSupported(extensionCapabilitiesRef.current);
         })
         .catch(() => undefined);
     };
@@ -328,6 +329,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         const caps = (res?.data as { capabilities?: unknown } | undefined)?.capabilities;
         if (Array.isArray(caps)) {
           appCapabilitiesRef.current = caps.map(String);
+          setViewerSupported(appCapabilitiesRef.current);
         }
       })
       .catch(() => undefined);
@@ -679,8 +681,18 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
               if (msg.id !== targetMsgId) return msg;
               const currentTools = msg.toolStatuses || [];
               const currentTimeline = msg.timeline || [];
+              const actionBody = (action.request?.body || {}) as { tabKey?: string; currentUrl?: string };
+              const browserSession =
+                isBrowserAction && actionBody.tabKey
+                  ? {
+                      taskId: String(actionBody.tabKey),
+                      lastUrl: action.request?.url || actionBody.currentUrl || msg.browserSession?.lastUrl,
+                      lastStep: statusTitle,
+                    }
+                  : msg.browserSession;
               return {
                 ...msg,
+                browserSession,
                 toolStatuses: [...currentTools, actionStatus],
                 timeline: [
                   ...currentTimeline,
@@ -782,6 +794,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           console.log("[INU-Agent-Web] Received client context from parent:", rawPayload.clientContext);
           setClientContext(rawPayload.clientContext);
           clientContextRef.current = rawPayload.clientContext;
+          if (Array.isArray(rawPayload.clientContext?.capabilities)) {
+            setViewerSupported(rawPayload.clientContext.capabilities.map(String));
+          }
           return;
         }
 
@@ -1421,7 +1436,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   }, [currentRoomId]);
 
   const sendMessage = useCallback(
-    async (text: string, opts?: { confirmation?: { approved: boolean } }) => {
+    async (
+      text: string,
+      opts?: { confirmation?: { approved: boolean }; browserHandback?: { taskId: string; url?: string } },
+    ) => {
       if (!text.trim() || isLoading) return;
       const isConfirmationReply = Boolean(opts?.confirmation && currentRoom.taskId);
 
@@ -1529,7 +1547,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         hasActionRunner:
           Boolean(clientContextRef.current?.hasActionRunner) ||
           isLocalActionRunnerAvailable(),
+        // 학생이 작업 화면을 넘겨받았다가 돌려줌: 서버가 단말기 화면을 다시 읽고 이어 간다
+        ...(opts?.browserHandback ? { browserHandback: opts.browserHandback } : {}),
       };
+      setViewerSupported(mergedCapabilities);
 
       const recentHistory = currentRoom.messages.slice(-6).map((m) => ({
         role: m.role,
@@ -1860,6 +1881,17 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     },
     [isLoading, currentRoom, currentRoomId, clientTenant, applyTaskEvent]
   );
+
+  // 작업 화면 보기: 단말기 상태를 듣고, 돌려주기 버튼을 이어서 하기 요청으로 잇는다
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+  useEffect(() => {
+    startViewerStateListener();
+    registerHandBackHandler((taskId, url) => {
+      void sendMessageRef.current("직접 조작을 마쳤어요. 이어서 해 주세요.", { browserHandback: { taskId, url } });
+    });
+    return () => registerHandBackHandler(null);
+  }, []);
 
   /** 승인 카드 응답: 사용자 말풍선으로 남기고 대기 중인 작업을 재개한다. */
   const respondToConfirmation = useCallback(
