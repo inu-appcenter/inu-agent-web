@@ -9,6 +9,7 @@ import {
   ChatMessage,
   ChatRoom,
   GenerativeCard,
+  ComponentCardData,
   ClientActionInstruction,
   ClientActionResult,
   AIState,
@@ -108,6 +109,9 @@ function appendUniqueCard(existing: GenerativeCard[] | undefined, incoming: Gene
  * /api/v1/agent/* 로 멀티턴 작업(되묻기·승인·계획·브라우저 조작)을 수행한다.
  * URL ?runtime=legacy 또는 VITE_AGENT_RUNTIME=legacy 이면 기존 /api/v1/chat/* 흐름을 쓴다.
  */
+/** 포털 로그인 안내를 보여 준 뒤 연동 창을 띄우기까지 기다리는 시간 */
+const PORTAL_AUTH_NOTICE_MS = 1200;
+
 const USE_TASK_RUNTIME = (() => {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get("runtime");
@@ -289,6 +293,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const lastAssistantMsgIdRef = useRef<string>("");
   const lastPendingInstructionRef = useRef<ClientActionInstruction | null>(null);
   const authRetryAttemptedRef = useRef<boolean>(false);
+  // 작업 도중 포털 로그인 단계를 보여 주고 있는 메시지(연동이 끝나면 같은 자리에 "연결됐어요")
+  const portalAuthStepRef = useRef<{ roomId: string; msgId: string } | null>(null);
   const processedActionIdsRef = useRef<Set<string>>(new Set());
   const actionMetaMapRef = useRef<
     Map<string, { originalMessage: string; roomId: string; msgId: string }>
@@ -353,6 +359,48 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       );
     },
     [],
+  );
+
+  /**
+   * 작업 도중 포털 로그인이 필요해졌을 때: 연동 창을 띄우기 전에 이유를 먼저 보여 주고(waiting),
+   * 연동이 끝나면 같은 카드를 "연결됐어요"로 바꾼다(linked). 취소면 카드와 진행 표시를 지운다(cancelled).
+   */
+  const showPortalAuthStep = useCallback(
+    (roomId: string, msgId: string, phase: "waiting" | "linked" | "cancelled", instructionUrl?: string) => {
+      portalAuthStepRef.current = phase === "waiting" ? { roomId, msgId } : null;
+      patchMessage(roomId, msgId, (m) => {
+        const otherCards = (m.cards || []).filter((c) => !("type" in c && c.type === "PORTAL_AUTH_STEP"));
+        const otherTimeline = (m.timeline || []).filter((t) => t.id !== "portal_auth");
+        if (phase === "cancelled") return { cards: otherCards, timeline: otherTimeline };
+        const prevCard = (m.cards || []).find((c) => "type" in c && c.type === "PORTAL_AUTH_STEP") as
+          | ComponentCardData
+          | undefined;
+        const siteName =
+          prevCard?.data?.siteName || (instructionUrl ? siteNameFromUrl(instructionUrl) : undefined);
+        return {
+          cards: [
+            ...otherCards,
+            {
+              card_type: "COMPONENT_CARD",
+              type: "PORTAL_AUTH_STEP",
+              data: { phase, siteName, clientContext: clientContextRef.current || undefined },
+            } as GenerativeCard,
+          ],
+          timeline: [
+            ...otherTimeline,
+            {
+              id: "portal_auth",
+              type: "tool",
+              category: "PORTAL_AUTH",
+              text: phase === "waiting" ? "포털 로그인이 필요해 연동 창을 띄웠어요" : "포털 계정 연결 완료",
+              state: phase === "waiting" ? "running" : "completed",
+              timestamp: Date.now(),
+            },
+          ],
+        };
+      });
+    },
+    [patchMessage],
   );
 
   /**
@@ -883,6 +931,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
         if (!actionResult.success && actionResult.error_code === "AUTH_CANCELLED") {
           hasPendingActionRef.current = false;
+          showPortalAuthStep(targetRoomId, targetMsgId, "cancelled");
           setRooms((prev) =>
             prev.map((r) =>
               r.id !== targetRoomId
@@ -971,7 +1020,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         ) {
           authRetryAttemptedRef.current = true;
           const pendingInstruction = lastPendingInstructionRef.current;
+          // 연동 창을 바로 띄우지 않고, 왜 필요한지 먼저 보여 준 뒤 잠깐 있다가 연다
+          showPortalAuthStep(targetRoomId, targetMsgId, "waiting", pendingInstruction.request?.url);
+          await new Promise((resolve) => setTimeout(resolve, PORTAL_AUTH_NOTICE_MS));
           const authRes = await agentWebBridge.sendAction("openPortalAuthModal", null, 180000);
+          showPortalAuthStep(targetRoomId, targetMsgId, authRes.success ? "linked" : "cancelled");
           if (authRes.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
             window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
           }
@@ -1339,6 +1392,14 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
             clearTimeout(pendingActionTimerRef.current);
             pendingActionTimerRef.current = null;
           }
+          // 앱(INTIP)이 포털 로그인 때문에 연동 창을 띄우려는 경우: 이유를 먼저 보여 준다
+          if (payload.reason === "PORTAL_AUTH") {
+            const pending = lastPendingInstructionRef.current;
+            const meta = pending ? actionMetaMapRef.current.get(pending.action_id) : undefined;
+            const roomId = meta?.roomId || currentRoomIdRef.current;
+            const msgId = meta?.msgId || lastAssistantMsgIdRef.current;
+            if (roomId && msgId) showPortalAuthStep(roomId, msgId, "waiting", pending?.request?.url);
+          }
           return;
         }
         if (payload?.type === "AGENT_ACTION_RESUMED") {
@@ -1362,6 +1423,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
             studentId: typeof payload.studentId === "string" ? payload.studentId : "",
           };
           setClientContext({ ...clientContextRef.current });
+          const step = portalAuthStepRef.current;
+          if (step && payload.linked) showPortalAuthStep(step.roomId, step.msgId, "linked");
           return;
         }
         if (payload?.type === "INTIP_HANDOFF_ROOM") {
