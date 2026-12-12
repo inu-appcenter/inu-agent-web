@@ -1,5 +1,6 @@
 import React from "react";
-import { Check, CheckCircle2, Circle, CircleDot, ShieldCheck, X } from "lucide-react";
+import { Check, CheckCircle2, Circle, CircleDot, Eye, ShieldCheck, X } from "lucide-react";
+import { showAgentTarget, useAgentViewer } from "../../utils/agentViewer";
 import { AskUserPayload, ConfirmationPayload, PlanItem } from "../../types/agent";
 import { Button } from "../m3/Button";
 import { cn } from "../m3/cn";
@@ -81,7 +82,10 @@ export const ConfirmationBlock: React.FC<{
   state: "pending" | "approved" | "rejected";
   disabled?: boolean;
   onRespond?: (approved: boolean) => void;
-}> = ({ confirmation, state, disabled, onRespond }) => (
+}> = ({ confirmation, state, disabled, onRespond }) => {
+  const { supported } = useAgentViewer();
+  const target = confirmation.browser_target;
+  return (
   <ResultCard label={confirmation.title} className="mt-4 ring-1 ring-inset ring-tertiary/40">
     <CardHeader icon={ShieldCheck} title={confirmation.title} tone="tertiary" />
     <CardBody className="space-y-3 pb-2 pt-1">
@@ -99,6 +103,16 @@ export const ConfirmationBlock: React.FC<{
     </CardBody>
     {state === "pending" ? (
       <CardActions>
+        {supported && target?.tab_key && target.ref && (
+          <Button
+            variant="text"
+            className="mr-auto"
+            onClick={() => showAgentTarget(target.tab_key, target.ref, target.label ? `${target.label} · 승인하면 누릅니다` : undefined)}
+          >
+            <Eye />
+            화면에서 확인
+          </Button>
+        )}
         <Button variant="text" disabled={disabled} onClick={() => onRespond?.(false)}>
           {confirmation.cancel_label}
         </Button>
@@ -120,4 +134,5 @@ export const ConfirmationBlock: React.FC<{
       </p>
     )}
   </ResultCard>
-);
+  );
+};

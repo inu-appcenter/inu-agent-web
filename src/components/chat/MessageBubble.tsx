@@ -23,6 +23,7 @@ import {
 import { ChatMessage, TimelineItem } from "../../types/agent";
 import { CardRenderer } from "../cards/CardRenderer";
 import { AskUserBlock, ConfirmationBlock, PlanBlock } from "./AgentTaskBlocks";
+import { BrowserSessionCard } from "./BrowserSessionCard";
 import LoadingAnimation from "../../assets/횃불이ai로딩애니메이션.gif";
 import { handleAppNavigation, resolveWebHref } from "../../utils/navigation";
 import { IconButton } from "../m3/IconButton";
@@ -422,6 +423,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       )}
 
       {message.plan && message.plan.length > 0 && <PlanBlock plan={message.plan} />}
+      {message.browserSession && <BrowserSessionCard session={message.browserSession} active={isTaskActive || Boolean(message.isStreaming)} />}
       {message.ask && (
         <AskUserBlock ask={message.ask} active={isTaskActive && !message.isStreaming} onAnswer={onChipClick} />
       )}
