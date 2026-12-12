@@ -603,6 +603,59 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
   );
 };
 
+// 5-2. 작업 도중 포털 로그인 단계 (PORTAL_AUTH_STEP)
+// 에이전트가 기기에서 작업하다 포털 로그인이 필요해지면, 연동 창을 띄우기 전에 이유를 먼저 보여 주고
+// 연동이 끝나면 같은 자리에 "연결됐어요"를 보여 준다. 이어서 하기는 useAgentStream이 자동으로 한다.
+const PortalAuthStepCard: React.FC<CardProps> = ({ cardData }) => {
+  const phase = cardData.phase === "linked" ? "linked" : "waiting";
+  const isApp = isMobileAppEnvironment(cardData.clientContext);
+
+  const reopen = async () => {
+    if (!isApp && isExtensionAgentEnvironment()) {
+      // 확장 창은 useAgentStream이 기다리고 있으므로 같은 창을 다시 앞으로 가져온다
+      await cardWebBridge.sendAction("openPortalAuthModal", null, 180000);
+      return;
+    }
+    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+    }
+  };
+
+  if (phase === "linked") {
+    return (
+      <ResultCard label="포털 계정 연결됨">
+        <CardHeader icon={CheckCircle2} title="포털 계정이 연결됐어요" tone="primary" />
+        <CardBody className="pb-3 pt-1">
+          <p className="text-body-md text-on-surface-variant">하던 작업을 이어서 진행할게요.</p>
+        </CardBody>
+      </ResultCard>
+    );
+  }
+
+  return (
+    <ResultCard label="포털 로그인 필요">
+      <CardHeader icon={KeyRound} title="포털 로그인이 필요한 작업이에요" tone="tertiary" />
+      <CardBody className="space-y-3 pb-2 pt-1">
+        <p className="text-body-md text-on-surface-variant">
+          {cardData.siteName ? `${cardData.siteName}에 들어가려면 ` : ""}포털 계정 연동이 필요해서 연동 창을 띄울게요.
+          학번과 비밀번호를 입력하면 하던 작업을 바로 이어서 할게요.
+        </p>
+        <CardNote>
+          {!isApp && isExtensionAgentEnvironment()
+            ? "입력한 정보는 이 브라우저의 세션에만 보관되고, 서버로 보내지 않아요."
+            : "입력한 정보는 이 기기의 보안 영역에만 보관되고, 서버로 보내지 않아요."}
+        </CardNote>
+      </CardBody>
+      <CardActions>
+        <Button variant="text" onClick={() => void reopen()}>
+          <KeyRound />
+          연동 창 다시 열기
+        </Button>
+      </CardActions>
+    </ResultCard>
+  );
+};
+
 // 6. 학적 조회 일시 실패 (ACADEMIC_FETCH_FAILED)
 const AcademicFetchFailedCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery }) => {
   const detail = cardData.message || "포털 또는 학교 ERP 응답을 확인하지 못했습니다.";
@@ -745,6 +798,7 @@ const CARDS: Record<string, React.FC<CardProps>> = {
   AUTH_REQUIRED: AuthRequiredCard,
   PORTAL_AUTH_REQUIRED: PortalAuthCard,
   LMS_AUTH_REQUIRED: PortalAuthCard,
+  PORTAL_AUTH_STEP: PortalAuthStepCard,
   ACADEMIC_FETCH_FAILED: AcademicFetchFailedCard,
   CAMPUS_WATCH_RESULT: CampusWatchCard,
   LOCAL_WATCH_ACTION: LocalWatchCard,
