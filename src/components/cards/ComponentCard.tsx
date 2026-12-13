@@ -39,6 +39,7 @@ import {
   Stat,
   type Tone,
 } from "./CardParts";
+import { isTrustedMessage, postToParent } from "../../utils/trustedMessage";
 
 const cardWebBridge = createWebBridgeClient();
 
@@ -73,14 +74,11 @@ const postAgentAction = (instruction: { action_id: string } & Record<string, any
       }),
     );
   } else if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-    window.parent.postMessage(
-      {
+    postToParent({
         type: "EXECUTE_AGENT_ACTION",
         instruction,
         requestId: instruction.action_id,
-      },
-      "*",
-    );
+      });
   }
 };
 
@@ -450,6 +448,7 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
 
   useEffect(() => {
     const handlePortalAuthCompleted = (event: MessageEvent) => {
+      if (!isTrustedMessage(event)) return;
       const data = typeof event.data === "string" ? (() => { try { return JSON.parse(event.data); } catch { return null; } })() : event.data;
       if (data?.type === "PORTAL_AUTH_COMPLETED" && data.linked && waitingAuthRef.current) {
         waitingAuthRef.current = false;
@@ -490,7 +489,7 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
     // 1) iframe 안(inu-portal-web)에서는 부모의 포털 연동 모달 하나만 연다.
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
       waitingAuthRef.current = true;
-      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      postToParent({ type: "OPEN_PORTAL_ACCOUNT_MODAL" });
       return;
     }
     // 2) 단독 모바일 앱 웹뷰
@@ -617,7 +616,7 @@ const PortalAuthStepCard: React.FC<CardProps> = ({ cardData }) => {
       return;
     }
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      postToParent({ type: "OPEN_PORTAL_ACCOUNT_MODAL" });
     }
   };
 
@@ -669,7 +668,7 @@ const AcademicFetchFailedCard: React.FC<CardProps> = ({ cardData, onRetry, lastU
       return;
     }
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      postToParent({ type: "OPEN_PORTAL_ACCOUNT_MODAL" });
       return;
     }
     if ((window as any).ReactNativeWebView) {
@@ -749,7 +748,7 @@ const LocalWatchCard: React.FC<CardProps> = ({ cardData }) => {
       (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "registerLocalWatchJob", payload }));
     }
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "REGISTER_LOCAL_WATCH_JOB", payload }, "*");
+      postToParent({ type: "REGISTER_LOCAL_WATCH_JOB", payload });
     }
   };
 
