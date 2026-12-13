@@ -12,6 +12,8 @@ import {
   type IntipAccount,
   type SourcePreference,
 } from "../../utils/integrations";
+import type { AgentJob, JobsApi } from "../../utils/jobs";
+import { JobsSection } from "./JobsSection";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -34,12 +36,15 @@ interface SettingsDialogProps {
   onIntipRelogin?: () => Promise<"done" | "unsupported" | "cancelled">;
   /** 학생 계정이 필요한 일을 실행할 기기 */
   runner?: "app" | "extension" | "none";
+  /** 설정 > 작업 탭: 에이전트 예약 작업 API */
+  jobs?: JobsApi;
 }
 
-type SettingsTab = "general" | "integrations";
+type SettingsTab = "general" | "integrations" | "jobs";
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "general", label: "일반" },
   { id: "integrations", label: "연동" },
+  { id: "jobs", label: "작업" },
 ];
 
 const THEMES: { value: ThemePreference; label: string; icon: React.ReactNode }[] = [
@@ -69,8 +74,11 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   checkIntipAccount,
   onIntipRelogin,
   runner = "none",
+  jobs,
 }) => {
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [deleting, setDeleting] = useState<AgentJob | null>(null);
+  const [jobsReload, setJobsReload] = useState(0);
   const [tab, setTab] = useState<SettingsTab>("general");
   const resolvedPortal: PortalSessionControl | undefined =
     portal ??
@@ -132,7 +140,18 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
             })}
           </div>
 
-          {tab === "integrations" ? (
+          {tab === "jobs" ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-jobs"
+              aria-labelledby="settings-tab-jobs"
+              className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6"
+            >
+              <Section title="예약 작업">
+                <JobsSection open={open} api={jobs} onAskDelete={setDeleting} reloadKey={jobsReload} />
+              </Section>
+            </div>
+          ) : tab === "integrations" ? (
             <div
               role="tabpanel"
               id="settings-panel-integrations"
@@ -234,6 +253,20 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
         onConfirm={() => {
           setConfirm(null);
           onClearHistory();
+        }}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        title="이 작업을 삭제할까요?"
+        body={`'${deleting?.goal || deleting?.title || ""}' 작업이 지워지고 더 이상 알림이 오지 않아요. 인팁 루틴 목록에서도 사라져요.`}
+        confirmLabel="삭제"
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          const job = deleting;
+          setDeleting(null);
+          if (job && jobs) {
+            void jobs.remove(job.id).finally(() => setJobsReload((n) => n + 1));
+          }
         }}
       />
       <ConfirmDialog

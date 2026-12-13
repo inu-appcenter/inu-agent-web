@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   createWebBridgeClient,
   isExtensionAgentEnvironment,
@@ -22,6 +22,7 @@ import {
 } from "../utils/agentViewer";
 import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
+import { jobsApi } from "../utils/jobs";
 
 const agentWebBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -484,6 +485,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     (): Promise<IntipAccount> => fetchIntipAccount(CORE_URL, resolveAuthToken()),
     [resolveAuthToken],
   );
+
+  /** 설정 > 작업 탭: 에이전트 예약 작업 */
+  const jobs = useMemo(() => jobsApi(CORE_URL, resolveAuthToken), [resolveAuthToken]);
 
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
@@ -2028,5 +2032,6 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     setRecognizedText,
     flushRoomsToStorage,
     checkIntipAccount,
+    jobs,
   };
 }
