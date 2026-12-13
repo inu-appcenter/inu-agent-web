@@ -63,6 +63,7 @@ export default function App() {
     setRecognizedText,
     flushRoomsToStorage,
     checkIntipAccount,
+    jobs,
   } = useAgentStream({
     onHandoffDraft: handlePrefillPrompt,
     onRequestExpand: () => expandRequestRef.current(),
@@ -621,6 +622,7 @@ export default function App() {
         checkIntipAccount={checkIntipAccount}
         onIntipRelogin={reloginIntip}
         runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
+        jobs={jobs}
       />
     </div>
   );
