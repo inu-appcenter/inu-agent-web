@@ -20,12 +20,34 @@ import {
   siteNameFromUrl,
   startViewerStateListener,
 } from "../utils/agentViewer";
+import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
+import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 
 const agentWebBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
 });
 
 const CORE_URL = import.meta.env.VITE_AGENT_CORE_URL || "http://localhost:8000";
+
+/**
+ * 주소에 실린 ?token=은 처음 한 번만 읽어 메모리에 두고 주소에서 바로 지운다.
+ * 주소에 남은 토큰은 브라우저 기록·접속 기록·Referer로 새어 나갈 수 있다.
+ */
+function consumeUrlToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get("token") || "";
+    if (token) {
+      url.searchParams.delete("token");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+    return token;
+  } catch {
+    return "";
+  }
+}
+const URL_TOKEN = consumeUrlToken();
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
 function readRoomsFromStorage(): ChatRoom[] {
@@ -442,18 +464,36 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     [patchMessage],
   );
 
+  /** 이번 요청에 실을 인팁 로그인 토큰: 부모·앱이 넘긴 값 → 저장소 → 처음 주소의 ?token= */
+  const resolveAuthToken = useCallback((): string => {
+    let stored = "";
+    try {
+      stored =
+        localStorage.getItem("accessToken") ||
+        localStorage.getItem("token") ||
+        sessionStorage.getItem("accessToken") ||
+        "";
+    } catch {
+      stored = "";
+    }
+    return String(clientContextRef.current?.accessToken || clientContextRef.current?.auth || stored || URL_TOKEN || "");
+  }, []);
+
+  /** 설정 > 연동 탭: 인팁 계정 토큰이 살아 있는지 서버에 묻는다 */
+  const checkIntipAccount = useCallback(
+    (): Promise<IntipAccount> => fetchIntipAccount(CORE_URL, resolveAuthToken()),
+    [resolveAuthToken],
+  );
+
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage(
-        {
+      postToParent({
           type: "AI_STATE_CHANGE",
           state,
           payload: {
             recognizedText: text !== undefined ? text : recognizedText,
           },
-        },
-        "*"
-      );
+        });
     }
   }, [recognizedText]);
 
@@ -785,15 +825,12 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       }
 
       if (hasIframeParent) {
-        window.parent.postMessage(
-          {
+        postToParent({
             type: "EXECUTE_AGENT_ACTION",
             instruction: action,
             requestId: action.action_id,
             sessionId: targetRoomId,
-          },
-          "*",
-        );
+          });
       } else if (hasNative) {
         (window as any).ReactNativeWebView.postMessage(
           JSON.stringify({
@@ -839,7 +876,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
         // Parent window (inu-portal-web) providing client context (academic, LMS events)
         if (rawPayload.type === "INTIP_CLIENT_CONTEXT" && rawPayload.clientContext) {
-          console.log("[INU-Agent-Web] Received client context from parent:", rawPayload.clientContext);
+          console.log("[INU-Agent-Web] Received client context from parent:", Object.keys(rawPayload.clientContext));
           setClientContext(rawPayload.clientContext);
           clientContextRef.current = rawPayload.clientContext;
           if (Array.isArray(rawPayload.clientContext?.capabilities)) {
@@ -1381,6 +1418,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     };
 
     const handleMessageEvent = (event: MessageEvent) => {
+      // 인팁 웹(부모)·앱·확장이 아닌 곳에서 온 메시지는 받지 않는다 (가짜 도구 결과·토큰 주입 방지)
+      if (!isTrustedMessage(event)) return;
       try {
         const payload = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         // 크롬 확장 브릿지 응답(direction: "ext-to-web")은 agentWebBridge.sendAction() Promise에서 단일 처리합니다.
@@ -1476,7 +1515,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
     const handleFocusOrVisible = () => {
       if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "GET_CLIENT_CONTEXT", forceRefresh: true }, "*");
+        postToParent({ type: "GET_CLIENT_CONTEXT", forceRefresh: true });
       }
     };
 
@@ -1487,7 +1526,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
     // If embedded inside an iframe (e.g. inu-portal-web AgentChatModal), request initial client context
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "GET_CLIENT_CONTEXT" }, "*");
+      postToParent({ type: "GET_CLIENT_CONTEXT" });
     }
 
     return () => {
@@ -1565,14 +1604,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      const authToken =
-        clientContextRef.current?.accessToken ||
-        clientContextRef.current?.auth ||
-        localStorage.getItem("accessToken") ||
-        localStorage.getItem("token") ||
-        sessionStorage.getItem("accessToken") ||
-        new URLSearchParams(window.location.search).get("token") ||
-        "";
+      const authToken = resolveAuthToken();
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -1612,6 +1644,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           isLocalActionRunnerAvailable(),
         // 학생이 작업 화면을 넘겨받았다가 돌려줌: 서버가 단말기 화면을 다시 읽고 이어 간다
         ...(opts?.browserHandback ? { browserHandback: opts.browserHandback } : {}),
+        // 설정 > 연동: 시간표·성적을 항상 학교 포털 기록으로 확인
+        ...(getSourcePreference() === "portal"
+          ? { preferences: { ...(clientContextRef.current?.preferences || {}), sourcePreference: "portal" } }
+          : {}),
       };
       setViewerSupported(mergedCapabilities);
 
@@ -1964,7 +2000,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   const refreshClientContext = useCallback(() => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "GET_CLIENT_CONTEXT", forceRefresh: true }, "*");
+      postToParent({ type: "GET_CLIENT_CONTEXT", forceRefresh: true });
     }
   }, []);
 
@@ -1991,5 +2027,6 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     recognizedText,
     setRecognizedText,
     flushRoomsToStorage,
+    checkIntipAccount,
   };
 }

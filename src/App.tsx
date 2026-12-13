@@ -15,6 +15,8 @@ import { MessageBubble } from "./components/chat/MessageBubble";
 import { ChatInput } from "./components/chat/ChatInput";
 import { FloatingOverlayView } from "./components/floating/FloatingOverlayView";
 import { useSnackbar } from "./components/m3/Snackbar";
+import { isTrustedMessage, postToParent } from "./utils/trustedMessage";
+import { openIntipPopupSso } from "./utils/ssoBridge";
 
 const appPortalBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -60,6 +62,7 @@ export default function App() {
     recognizedText,
     setRecognizedText,
     flushRoomsToStorage,
+    checkIntipAccount,
   } = useAgentStream({
     onHandoffDraft: handlePrefillPrompt,
     onRequestExpand: () => expandRequestRef.current(),
@@ -223,17 +226,14 @@ export default function App() {
       if (supportsExternalExpand && hasIframeParent) {
         flushRoomsToStorage();
         const snapshotRoom = rooms.find((r) => r.id === currentRoomId);
-        window.parent.postMessage(
-          {
+        postToParent({
             type: "AI_EXPAND_TO_FULLSCREEN",
             payload: {
               roomId: currentRoomId,
               room: snapshotRoom,
               draft: (draft ?? "").trim(),
             },
-          },
-          "*",
-        );
+          });
         return;
       }
       setAiState("expanded");
@@ -291,7 +291,7 @@ export default function App() {
   const openAppPortalModal = useCallback(async () => {
     setSettingsOpen(false);
     if (hasIframeParent) {
-      window.parent.postMessage({ type: "OPEN_PORTAL_ACCOUNT_MODAL" }, "*");
+      postToParent({ type: "OPEN_PORTAL_ACCOUNT_MODAL" });
       return { success: true };
     }
     if ((window as any).ReactNativeWebView) {
@@ -318,6 +318,7 @@ export default function App() {
               resolve({ success: false, errorMessage: "응답 시간이 초과되었어요." });
             }, 8000);
             const onMsg = (event: MessageEvent) => {
+              if (!isTrustedMessage(event)) return;
               const data =
                 typeof event.data === "string"
                   ? (() => {
@@ -335,7 +336,7 @@ export default function App() {
               }
             };
             window.addEventListener("message", onMsg);
-            window.parent.postMessage({ type: "UNLINK_PORTAL_ACCOUNT", requestId }, "*");
+            postToParent({ type: "UNLINK_PORTAL_ACCOUNT", requestId });
           });
           if (res.success) {
             if (alsoClearHistory) clearHistory();
@@ -364,6 +365,42 @@ export default function App() {
     },
     [clearHistory, hasIframeParent, refreshClientContext, refreshStandalonePortal, showSnackbar],
   );
+
+  /**
+   * 설정 > 연동의 '다시 로그인'.
+   * iframe 안: 부모(인팁 웹)에 새 토큰을 요청한다. 부모가 아직 이 요청을 모르면 4초 뒤 포기한다.
+   * 앱: 로그인은 앱이 관리하므로 이 화면에서는 하지 않는다.
+   * 단독 PC 웹: 인팁 SSO 팝업.
+   */
+  const reloginIntip = useCallback(async (): Promise<"done" | "unsupported" | "cancelled"> => {
+    if (hasIframeParent) {
+      const got = await new Promise<boolean>((resolve) => {
+        const onMsg = (event: MessageEvent) => {
+          if (!isTrustedMessage(event)) return;
+          const data = typeof event.data === "string" ? (() => { try { return JSON.parse(event.data); } catch { return null; } })() : event.data;
+          if (data?.type === "INTIP_TOKEN_UPDATED" && (data.token || data.accessToken)) {
+            clearTimeout(timer);
+            window.removeEventListener("message", onMsg);
+            resolve(true);
+          }
+        };
+        const timer = setTimeout(() => {
+          window.removeEventListener("message", onMsg);
+          resolve(false);
+        }, 4000);
+        window.addEventListener("message", onMsg);
+        if (!postToParent({ type: "INTIP_TOKEN_REFRESH_REQUEST" })) {
+          clearTimeout(timer);
+          window.removeEventListener("message", onMsg);
+          resolve(false);
+        }
+      });
+      return got ? "done" : "unsupported";
+    }
+    if (isIntipApp) return "unsupported";
+    const token = await openIntipPopupSso();
+    return token ? "done" : "cancelled";
+  }, [hasIframeParent, isIntipApp]);
 
   const portalSession: PortalSessionControl | undefined = useMemo(() => {
     if (isIntipApp) {
@@ -475,7 +512,7 @@ export default function App() {
             isFloatingMode
               ? () => setAiState("closed")
               : isEmbeddedFullscreen
-                ? () => window.parent.postMessage({ type: "AGENT_CLOSE" }, "*")
+                ? () => postToParent({ type: "AGENT_CLOSE" })
                 : undefined
           }
         />
@@ -581,6 +618,9 @@ export default function App() {
         roomCount={filledRoomCount}
         onClearHistory={handleClearHistory}
         portal={portalSession}
+        checkIntipAccount={checkIntipAccount}
+        onIntipRelogin={reloginIntip}
+        runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
       />
     </div>
   );

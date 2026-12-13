@@ -81,7 +81,7 @@ export function useExtensionSession(onClearHistory?: () => void) {
     };
 
     const handleWindowMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (event.source !== window || event.origin !== window.location.origin) return;
       const msg = event.data;
       if (!msg || typeof msg !== "object" || msg.direction !== "ext-to-web") return;
       if (msg.type === "portalAuthCompleted" || msg.type === "portalSessionChanged") {

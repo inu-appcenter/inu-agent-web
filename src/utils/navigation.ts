@@ -6,6 +6,7 @@ import {
   isExtensionAgentEnvironment,
   isLocalActionRunnerAvailable,
 } from "@inu-appcenter/inu-action-core/web";
+import { postToParent } from "./trustedMessage";
 
 /**
  * 모바일 앱(React Native) 웹뷰 환경 또는 앱 컨텍스트 여부 확인
@@ -63,13 +64,10 @@ export function handleAppNavigation(url?: string) {
       );
     }
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage(
-        {
+      postToParent({
           type: "INTIP_NAVIGATE",
           url,
-        },
-        "*"
-      );
+        });
     }
     window.location.href = url;
     return;
@@ -78,13 +76,10 @@ export function handleAppNavigation(url?: string) {
   // 2. Embedded in Portal Web iframe (postMessage to parent window)
   // 인팁 앱/웹의 iframe 안에서 렌더링될 때는 부모 윈도우로 INTIP_NAVIGATE를 전달하여 부모 라우터가 페이지 이동을 수행
   if (window.parent && window.parent !== window) {
-    window.parent.postMessage(
-      {
+    postToParent({
         type: "INTIP_NAVIGATE",
         url,
-      },
-      "*"
-    );
+      });
     return;
   }
 

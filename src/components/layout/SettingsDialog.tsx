@@ -1,11 +1,17 @@
-import React, { useState } from "react";
-import { ArrowLeft, Check, ExternalLink, Monitor, Moon, Sun, X } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Check, ExternalLink, Monitor, Moon, RefreshCw, Sun, X } from "lucide-react";
 import type { ThemePreference } from "../../hooks/useThemePreference";
 import type { ExtensionSessionState } from "../../hooks/useExtensionSession";
 import { Dialog } from "../m3/Dialog";
 import { IconButton } from "../m3/IconButton";
 import { cn } from "../m3/cn";
 import { EXTENSION_RELEASE_URL, maskStudentId, type PortalSessionControl } from "./TopAppBar";
+import {
+  getSourcePreference,
+  setSourcePreference,
+  type IntipAccount,
+  type SourcePreference,
+} from "../../utils/integrations";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -22,7 +28,19 @@ interface SettingsDialogProps {
     openAuthModal: () => Promise<unknown>;
     unlinkPortal: (alsoClear?: boolean) => Promise<unknown>;
   };
+  /** 인팁 계정 토큰이 살아 있는지 서버에 묻는다 */
+  checkIntipAccount?: () => Promise<IntipAccount>;
+  /** 인팁 다시 로그인: 새 토큰을 받았으면 "done", 이 화면에서 할 수 없으면 "unsupported" */
+  onIntipRelogin?: () => Promise<"done" | "unsupported" | "cancelled">;
+  /** 학생 계정이 필요한 일을 실행할 기기 */
+  runner?: "app" | "extension" | "none";
 }
+
+type SettingsTab = "general" | "integrations";
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: "general", label: "일반" },
+  { id: "integrations", label: "연동" },
+];
 
 const THEMES: { value: ThemePreference; label: string; icon: React.ReactNode }[] = [
   { value: "system", label: "시스템", icon: <Monitor className="h-[18px] w-[18px]" /> },
@@ -48,8 +66,12 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   onClearHistory,
   portal,
   extension,
+  checkIntipAccount,
+  onIntipRelogin,
+  runner = "none",
 }) => {
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [tab, setTab] = useState<SettingsTab>("general");
   const resolvedPortal: PortalSessionControl | undefined =
     portal ??
     (extension
@@ -84,7 +106,72 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
             </IconButton>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6">
+          <div role="tablist" aria-label="설정 분류" className="flex border-b border-outline-variant px-2 medium:px-4">
+            {TABS.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${t.id}`}
+                  aria-selected={active}
+                  aria-controls={`settings-panel-${t.id}`}
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    "state-layer relative h-12 min-w-[88px] px-4 text-title-sm transition-colors",
+                    active ? "text-primary" : "text-on-surface-variant",
+                  )}
+                >
+                  {t.label}
+                  {active && (
+                    <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-primary" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {tab === "integrations" ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-integrations"
+              aria-labelledby="settings-tab-integrations"
+              className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6"
+            >
+              <Section title="인팁 계정">
+                <IntipAccountSection open={open} check={checkIntipAccount} onRelogin={onIntipRelogin} />
+              </Section>
+
+              <Section title="학교 포털">
+                {resolvedPortal ? (
+                  <PortalSection
+                    portal={resolvedPortal}
+                    onCloseDialog={onClose}
+                    onAskUnlinkClear={() => setConfirm("unlink-clear")}
+                  />
+                ) : (
+                  <p className="text-body-md text-on-surface-variant">
+                    학교 포털 연동은 INTIP 앱이나 PC Chrome 확장 프로그램에서 할 수 있어요. 비밀번호는 그 기기에만 저장되고 챗불이 에이전트에게 전달되지 않아요.
+                  </p>
+                )}
+              </Section>
+
+              <Section title="실행 기기">
+                <RunnerSection runner={runner} />
+              </Section>
+
+              <Section title="시간표·성적 출처">
+                <SourcePreferenceSection />
+              </Section>
+            </div>
+          ) : (
+          <div
+            role="tabpanel"
+            id="settings-panel-general"
+            aria-labelledby="settings-tab-general"
+            className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6"
+          >
             <Section title="화면 테마">
               <div role="radiogroup" aria-label="화면 테마" className="flex h-12 overflow-hidden rounded-full border border-outline">
                 {THEMES.map((t, i) => {
@@ -113,16 +200,6 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
               </p>
             </Section>
 
-            {resolvedPortal && (
-              <Section title="포털 연동">
-                <PortalSection
-                  portal={resolvedPortal}
-                  onCloseDialog={onClose}
-                  onAskUnlinkClear={() => setConfirm("unlink-clear")}
-                />
-              </Section>
-            )}
-
             <Section title="대화 기록">
               <p className="text-body-md text-on-surface-variant">
                 대화 기록은 서버가 아니라 이 기기의 브라우저에만 저장돼요. 지금 {roomCount}개가 있어요.
@@ -144,6 +221,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
               </ul>
             </Section>
           </div>
+          )}
         </div>
       </Dialog>
 
@@ -194,6 +272,167 @@ const LinkRow: React.FC<{ href: string; label: string; value: string }> = ({ hre
     </a>
   </li>
 );
+
+const STATUS_TEXT: Record<IntipAccount["status"], { title: string; body: string }> = {
+  linked: { title: "연결됨", body: "시간표·성적처럼 인팁에 저장된 내 기록을 바로 볼 수 있어요." },
+  expired: {
+    title: "로그인이 만료됐어요",
+    body: "인팁 기록 대신 학교 포털 기록으로 확인해요. 다시 로그인하면 더 빨리 답할 수 있어요.",
+  },
+  none: {
+    title: "로그인하지 않았어요",
+    body: "인팁에 로그인하면 인팁 앱에 저장된 시간표·성적을 바로 볼 수 있어요.",
+  },
+  unknown: { title: "상태를 확인하지 못했어요", body: "잠시 뒤 다시 확인해 주세요." },
+};
+
+const IntipAccountSection: React.FC<{
+  open: boolean;
+  check?: () => Promise<IntipAccount>;
+  onRelogin?: () => Promise<"done" | "unsupported" | "cancelled">;
+}> = ({ open, check, onRelogin }) => {
+  const [account, setAccount] = useState<IntipAccount | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+
+  const refresh = useCallback(async () => {
+    if (!check) return;
+    setBusy(true);
+    try {
+      setAccount(await check());
+    } finally {
+      setBusy(false);
+    }
+  }, [check]);
+
+  useEffect(() => {
+    if (open) {
+      setNote("");
+      void refresh();
+    }
+  }, [open, refresh]);
+
+  if (!check) {
+    return <p className="text-body-md text-on-surface-variant">이 화면에서는 인팁 계정 상태를 확인할 수 없어요.</p>;
+  }
+
+  const text = account ? STATUS_TEXT[account.status] : null;
+  const name = account?.status === "linked" ? account.displayName || maskStudentId(account.studentId || "") : "";
+
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-shape-md bg-surface-container px-4 py-3" aria-live="polite">
+        <span
+          aria-hidden
+          className={cn(
+            "h-2.5 w-2.5 shrink-0 rounded-full",
+            account?.status === "linked" ? "bg-primary" : account?.status === "expired" ? "bg-error" : "bg-outline",
+          )}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-body-lg text-on-surface">
+            {!text ? "확인 중…" : name ? `${name} · ${text.title}` : text.title}
+          </p>
+          {account?.status === "linked" && account.studentId && account.displayName && (
+            <p className="text-body-sm text-on-surface-variant">{account.studentId}</p>
+          )}
+          {text && <p className="text-body-sm text-on-surface-variant">{text.body}</p>}
+        </div>
+        <IconButton label="다시 확인" onClick={() => void refresh()} disabled={busy}>
+          <RefreshCw className={cn("h-5 w-5", busy && "animate-spin")} />
+        </IconButton>
+      </div>
+      {account && (account.status === "expired" || account.status === "none") && onRelogin && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setNote("");
+            try {
+              const r = await onRelogin();
+              if (r === "unsupported") setNote("INTIP 앱이나 인팁 웹에서 다시 로그인한 뒤 이 화면을 다시 열어 주세요.");
+              if (r === "cancelled") setNote("로그인을 마치지 않았어요.");
+            } finally {
+              setBusy(false);
+            }
+            void refresh();
+          }}
+          className="state-layer mt-3 h-10 rounded-full bg-primary px-6 text-label-lg text-on-primary disabled:opacity-60"
+        >
+          {account.status === "expired" ? "다시 로그인" : "인팁 로그인"}
+        </button>
+      )}
+      {note && <p className="mt-2 text-body-sm text-on-surface-variant">{note}</p>}
+    </>
+  );
+};
+
+const RunnerSection: React.FC<{ runner: "app" | "extension" | "none" }> = ({ runner }) => {
+  if (runner === "app") {
+    return (
+      <p className="text-body-md text-on-surface-variant">
+        INTIP 앱에서 실행 중이에요. 성적·이러닝·기숙사처럼 학생 계정이 필요한 일은 이 휴대폰 안에서 처리해요.
+      </p>
+    );
+  }
+  if (runner === "extension") {
+    return (
+      <p className="text-body-md text-on-surface-variant">
+        PC 확장 프로그램이 설치돼 있어요. 학생 계정이 필요한 일은 이 PC의 브라우저 안에서 처리해요.
+      </p>
+    );
+  }
+  return (
+    <p className="text-body-md text-on-surface-variant">
+      연결된 기기가 없어요. 학생 계정이 필요한 일은 INTIP 앱이나 PC Chrome 확장 프로그램에서 할 수 있어요.
+    </p>
+  );
+};
+
+const SourcePreferenceSection: React.FC = () => {
+  const [pref, setPref] = useState<SourcePreference>(() => getSourcePreference());
+  const portalOnly = pref === "portal";
+  const toggle = () => {
+    const next: SourcePreference = portalOnly ? "auto" : "portal";
+    setSourcePreference(next);
+    setPref(next);
+  };
+  return (
+    <>
+      <p className="text-body-md text-on-surface-variant">
+        평소에는 인팁 앱에 저장된 기록으로 먼저 빠르게 답하고, 원하면 학교 포털 기록을 확인해요.
+      </p>
+      <div className="mt-3 flex items-center gap-4 rounded-shape-md px-1 py-2">
+        <label htmlFor="source-pref-switch" className="flex-1 cursor-pointer">
+          <span className="block text-body-lg text-on-surface">항상 학교 포털 기록으로 확인</span>
+          <span className="block text-body-sm text-on-surface-variant">
+            조금 느리지만 수강 정정까지 반영된 학교 기록을 봐요.
+          </span>
+        </label>
+        <button
+          id="source-pref-switch"
+          type="button"
+          role="switch"
+          aria-checked={portalOnly}
+          onClick={toggle}
+          className={cn(
+            "relative h-8 w-[52px] shrink-0 rounded-full border-2 transition-colors",
+            portalOnly ? "border-primary bg-primary" : "border-outline bg-surface-container-highest",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "absolute top-1/2 -translate-y-1/2 rounded-full transition-all",
+              portalOnly ? "left-[22px] h-6 w-6 bg-on-primary" : "left-[4px] h-4 w-4 bg-outline",
+            )}
+          />
+        </button>
+      </div>
+    </>
+  );
+};
 
 const PortalSection: React.FC<{
   portal: PortalSessionControl;

@@ -1,0 +1,5 @@
+# Cloudflare Pages 응답 헤더.
+# 에이전트 웹을 iframe으로 띄울 수 있는 곳은 인팁 웹(운영·테스트·미리보기)과 로컬 개발뿐이다.
+# 인팁 앱 WebView·PC 확장은 최상위 문서로 열기 때문에 영향이 없다.
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://intip.inuappcenter.kr https://intip-test.pages.dev https://*.intip-test.pages.dev http://localhost:* http://127.0.0.1:*

@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { createWebBridgeClient, isExtensionAgentEnvironment } from "@inu-appcenter/inu-action-core/web";
+import { isTrustedMessage, postToParent } from "./trustedMessage";
 
 export const VIEWER_CAPABILITY = "browser_viewer";
 
@@ -98,7 +99,7 @@ function hasIframeParent() {
 export function sendViewerCommand(command: ViewerCommand) {
   if (typeof window === "undefined") return;
   if (hasIframeParent()) {
-    window.parent.postMessage({ type: "AGENT_BROWSER_VIEWER", command }, "*");
+    postToParent({ type: "AGENT_BROWSER_VIEWER", command });
     return;
   }
   const native = (window as any).ReactNativeWebView;
@@ -148,6 +149,7 @@ export function startViewerStateListener() {
   listening = true;
   // iframe 부모(inu-portal-web)가 앱 상태를 중계
   window.addEventListener("message", (event: MessageEvent) => {
+    if (!isTrustedMessage(event)) return;
     const data = typeof event.data === "string" ? safeParse(event.data) : event.data;
     if (data?.type === "AGENT_BROWSER_STATE") applyViewerState(data.state, true);
   });
