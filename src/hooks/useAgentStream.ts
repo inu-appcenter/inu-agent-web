@@ -51,12 +51,43 @@ function consumeUrlToken(): string {
 const URL_TOKEN = consumeUrlToken();
 const STORAGE_KEY = "intip_agent_rooms_v1";
 
+function isPendingActionStatus(id?: string): boolean {
+  return Boolean(id && (id === "p2p_action_waiting" || id.startsWith("action_")));
+}
+
+function settleMessageStatuses(msg: ChatMessage): ChatMessage {
+  const toolStatuses = (msg.toolStatuses || [])
+    .filter((t) => !isPendingActionStatus(t.id))
+    .map((t) =>
+      t.state === "running" || (t.state as string) === "handoff"
+        ? { ...t, state: "completed" as const }
+        : t,
+    );
+  const timeline = (msg.timeline || [])
+    .filter((t) => !isPendingActionStatus(t.id))
+    .map((t) =>
+      t.state === "running" || (t.state as string) === "handoff"
+        ? { ...t, state: "completed" as const }
+        : t,
+    );
+  return {
+    ...msg,
+    isStreaming: false,
+    toolStatuses,
+    timeline,
+  };
+}
+
 function readRoomsFromStorage(): ChatRoom[] {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return [];
     const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((room: ChatRoom) => ({
+      ...room,
+      messages: Array.isArray(room.messages) ? room.messages.map(settleMessageStatuses) : [],
+    }));
   } catch {
     return [];
   }
@@ -442,6 +473,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                 : r,
             ),
           );
+          if (event.task_status === "completed" || event.task_status === "failed") {
+            patchMessage(roomId, msgId, settleMessageStatuses);
+          }
           // 계획은 PLAN 이벤트가 온 답변에만 붙인다 (응답마다 같은 목록이 반복되지 않도록)
           return true;
         case "PLAN":
@@ -1124,8 +1158,6 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           : undefined;
 
         // 대기 안내 문구/임시 카드를 비우고 콜백 결과로 대체
-        const isPendingActionStatus = (id?: string) =>
-          Boolean(id && (id === "p2p_action_waiting" || id.startsWith("action_")));
 
         setRooms((prev) =>
           prev.map((r) => {
@@ -1356,12 +1388,13 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                         ...r,
                         messages: r.messages.map((msg) =>
                           msg.id === targetMsgId
-                            ? {
-                                ...msg,
-                                isStreaming: dispatchedChainedAction ? msg.isStreaming : false,
-                                toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
-                                timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
-                              }
+                            ? dispatchedChainedAction
+                              ? {
+                                  ...msg,
+                                  toolStatuses: (msg.toolStatuses || []).filter((t) => !isPendingActionStatus(t.id)),
+                                  timeline: (msg.timeline || []).filter((t) => !isPendingActionStatus(t.id)),
+                                }
+                              : settleMessageStatuses(msg)
                             : msg
                         ),
                       };
@@ -1942,7 +1975,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                       return {
                         ...r,
                         messages: r.messages.map((msg) =>
-                          msg.id === assistantMsgId ? { ...msg, isStreaming: false } : msg
+                          msg.id === assistantMsgId ? settleMessageStatuses(msg) : msg
                         ),
                       };
                     })
@@ -1964,13 +1997,12 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                 ...r,
                 messages: r.messages.map((msg) =>
                   msg.id === assistantMsgId
-                    ? {
+                    ? settleMessageStatuses({
                         ...msg,
                         content:
                           msg.content ||
                           "죄송합니다. 응답을 처리하는 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-                        isStreaming: false,
-                      }
+                      })
                     : msg
                 ),
               };
