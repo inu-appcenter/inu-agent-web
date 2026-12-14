@@ -76,10 +76,14 @@ function settleMessageStatuses(msg: ChatMessage): ChatMessage {
         ? { ...t, state: "completed" as const }
         : t,
     );
+  const plan = msg.plan?.map((item) =>
+    item.status === "in_progress" ? { ...item, status: "pending" as const } : item,
+  );
   return {
     ...msg,
     isStreaming: false,
     cards: withoutPortalAuthStep(msg.cards),
+    plan,
     toolStatuses,
     timeline,
   };
