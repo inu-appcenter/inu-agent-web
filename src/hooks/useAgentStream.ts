@@ -55,6 +55,12 @@ function isPendingActionStatus(id?: string): boolean {
   return Boolean(id && (id === "p2p_action_waiting" || id.startsWith("action_")));
 }
 
+function withoutPortalAuthStep(cards?: GenerativeCard[]): GenerativeCard[] | undefined {
+  if (!cards) return cards;
+  const filtered = cards.filter((c) => !("type" in c && c.type === "PORTAL_AUTH_STEP"));
+  return filtered.length === cards.length ? cards : filtered;
+}
+
 function settleMessageStatuses(msg: ChatMessage): ChatMessage {
   const toolStatuses = (msg.toolStatuses || [])
     .filter((t) => !isPendingActionStatus(t.id))
@@ -73,6 +79,7 @@ function settleMessageStatuses(msg: ChatMessage): ChatMessage {
   return {
     ...msg,
     isStreaming: false,
+    cards: withoutPortalAuthStep(msg.cards),
     toolStatuses,
     timeline,
   };
@@ -482,10 +489,14 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           patchMessage(roomId, msgId, () => ({ plan: event.plan || [] }));
           return true;
         case "ASK_USER":
-          patchMessage(roomId, msgId, () => ({ ask: event.ask }));
+          patchMessage(roomId, msgId, (m) => ({ ask: event.ask, cards: withoutPortalAuthStep(m.cards) }));
           return true;
         case "CONFIRM_REQUIRED":
-          patchMessage(roomId, msgId, () => ({ confirmation: event.confirmation, confirmationState: "pending" }));
+          patchMessage(roomId, msgId, (m) => ({
+            confirmation: event.confirmation,
+            confirmationState: "pending",
+            cards: withoutPortalAuthStep(m.cards),
+          }));
           return true;
         case "ERROR":
           patchMessage(roomId, msgId, (m) => ({
@@ -1309,7 +1320,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                         ...r,
                         messages: r.messages.map((msg) =>
                           msg.id === targetMsgId
-                            ? { ...msg, cards: appendUniqueCard(msg.cards, event.card!) }
+                            ? { ...msg, cards: appendUniqueCard(withoutPortalAuthStep(msg.cards), event.card!) }
                             : msg
                         ),
                       };
@@ -1369,7 +1380,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                         ...r,
                         messages: r.messages.map((msg) =>
                           msg.id === targetMsgId
-                            ? { ...msg, content: msg.content + event.content }
+                            ? { ...msg, content: msg.content + event.content, cards: withoutPortalAuthStep(msg.cards) }
                             : msg
                         ),
                       };
@@ -1879,7 +1890,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                       ...r,
                       messages: r.messages.map((msg) =>
                         msg.id === assistantMsgId
-                          ? { ...msg, content: msg.content + event.content }
+                          ? { ...msg, content: msg.content + event.content, cards: withoutPortalAuthStep(msg.cards) }
                           : msg
                       ),
                     };
@@ -1893,7 +1904,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                       ...r,
                       messages: r.messages.map((msg) =>
                         msg.id === assistantMsgId
-                          ? { ...msg, cards: appendUniqueCard(msg.cards, event.card!) }
+                          ? { ...msg, cards: appendUniqueCard(withoutPortalAuthStep(msg.cards), event.card!) }
                           : msg
                       ),
                     };
