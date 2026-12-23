@@ -550,7 +550,13 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   const openAgentTimeline = useCallback(() => {
     setRooms((prev) => {
-      if (prev.some((r) => r.id === AGENT_TIMELINE_ROOM_ID)) return prev;
+      const existing = prev.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
+      if (existing) {
+        if (existing.title === "에이전트 타임라인") {
+          return prev.map((r) => (r.id === AGENT_TIMELINE_ROOM_ID ? { ...r, title: "에이전트" } : r));
+        }
+        return prev;
+      }
       return [
         {
           id: AGENT_TIMELINE_ROOM_ID,
@@ -622,12 +628,13 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         }
         return prev.map((r) => {
           if (r.id !== AGENT_TIMELINE_ROOM_ID) return r;
+          const nextTitle = r.title === "에이전트 타임라인" ? "에이전트" : r.title;
           const existingIds = new Set(
             r.messages.map((msg) => msg.serverMessageId).filter((v): v is number => typeof v === "number"),
           );
           const missing = mapped.filter((msg) => !existingIds.has(msg.serverMessageId!));
-          if (!missing.length) return r;
-          return { ...r, messages: [...missing, ...r.messages] };
+          if (!missing.length && nextTitle === r.title) return r;
+          return { ...r, title: nextTitle, messages: missing.length ? [...missing, ...r.messages] : r.messages };
         });
       });
       return true;

@@ -99,7 +99,9 @@
 
 /* 다이얼로그·메뉴·스낵바 등장. M3 emphasized-decelerate */
 .m3-dialog::backdrop {
-  background: rgb(var(--md-scrim) / 0.32);
+  background: rgb(var(--md-scrim) / 0.52);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   animation: scrimIn 200ms cubic-bezier(0, 0, 0, 1);
 }
 .m3-dialog[open] {

@@ -75,7 +75,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
 
   return (
     <header
-      className="pointer-events-none absolute inset-x-0 top-0 z-30 px-3 medium:px-4"
+      className="pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-surface/95 via-surface/65 to-transparent px-3 pb-4 medium:px-4"
       style={{ paddingTop: "calc(8px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))" }}
     >
       {expanded ? (
