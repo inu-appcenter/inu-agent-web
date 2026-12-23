@@ -120,8 +120,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           <button
             type="button"
             onClick={onOpenTimeline}
-            aria-label="에이전트 타임라인"
-            title="에이전트 타임라인"
+            aria-label="에이전트"
+            title="에이전트"
             className={cn(
               "state-layer relative flex h-12 w-12 items-center justify-center rounded-shape-lg transition-colors",
               isTimelineActive
@@ -266,7 +266,7 @@ const PanelContents: React.FC<
             )}
           >
             <Bell className="h-5 w-5 shrink-0" />
-            <span className="flex-1 text-left truncate">에이전트 타임라인</span>
+            <span className="flex-1 text-left truncate">에이전트</span>
             {unreadProactiveCount > 0 && (
               <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium text-on-primary tabular-nums">
                 {unreadProactiveCount > 99 ? "99+" : unreadProactiveCount}

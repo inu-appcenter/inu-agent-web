@@ -554,7 +554,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       return [
         {
           id: AGENT_TIMELINE_ROOM_ID,
-          title: "에이전트 타임라인",
+          title: "에이전트",
           createdAt: Date.now(),
           messages: [],
         },
@@ -613,7 +613,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           return [
             {
               id: AGENT_TIMELINE_ROOM_ID,
-              title: "에이전트 타임라인",
+              title: "에이전트",
               createdAt: Date.now(),
               messages: mapped,
             },
