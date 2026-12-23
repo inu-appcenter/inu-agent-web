@@ -14,6 +14,7 @@ interface FloatingOverlayViewProps {
   recognizedText: string;
   setRecognizedText: (text: string) => void;
   onSendMessage: (text: string) => void;
+  onStopGeneration?: () => void;
   onConfirmTask?: (approved: boolean) => void;
   onClose: () => void;
   onExpand: (draft?: string) => void;
@@ -42,6 +43,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   currentMessage,
   setRecognizedText,
   onSendMessage,
+  onStopGeneration,
   onConfirmTask,
   onClose,
   onExpand,
@@ -185,6 +187,9 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
                       lastUserQuery={lastUserQuery}
                       onRetry={(q) => handleRetryAction(q, lastUserQuery)}
                       onChipClick={onSendMessage}
+                      onAction={(url) => {
+                        if (url) window.open(url, "_blank", "noopener,noreferrer");
+                      }}
                       onConfirmAction={handleConfirmPayloadAction}
                       isTaskActive={idx === messages.length - 1 && !msg.isStreaming}
                       onConfirmTask={onConfirmTask}
@@ -200,7 +205,10 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
       <ChatInput
         onSendMessage={handleMessageSubmit}
         isLoading={isGenerating}
-        onStopGeneration={() => setAiState("listening")}
+        onStopGeneration={() => {
+          onStopGeneration?.();
+          setAiState("listening");
+        }}
         placeholder="챗불이 에이전트에게 물어보기"
         autoFocus={true}
         onExpand={onExpand}

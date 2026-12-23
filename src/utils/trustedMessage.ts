@@ -37,8 +37,11 @@ export function isTrustedParentOrigin(origin: string | null | undefined): boolea
     return false;
   }
   if (url.protocol === "https:" && PARENT_ORIGIN_SUFFIXES.some((s) => url.hostname.endsWith(s))) return true;
-  // 로컬 개발: 인팁 웹을 localhost에서 띄워 에이전트 웹을 iframe으로 붙이는 경우
-  return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  // 로컬 개발: 인팁 웹을 localhost에서 띄워 에이전트 웹을 iframe으로 붙이는 경우 (운영 빌드에서는 차단)
+  if (import.meta.env.DEV) {
+    return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  }
+  return false;
 }
 
 const isFramed = (): boolean => typeof window !== "undefined" && window.parent !== window;

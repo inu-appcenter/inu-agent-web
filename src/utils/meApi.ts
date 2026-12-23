@@ -17,6 +17,8 @@ export interface ServerAgentMessage {
   createdAt?: string | null;
 }
 
+export type AutonomyLevel = "confirm_all" | "auto_safe";
+
 export interface AgentUserProfile {
   userId: string;
   proactiveOptIn: boolean;
@@ -25,12 +27,25 @@ export interface AgentUserProfile {
   quietStart: string;
   quietEnd: string;
   maxDailyProactive: number;
+  autonomyLevel?: AutonomyLevel;
   department: string | null;
   admissionYear: number | null;
   interestTags: string[];
   mutedTopics: string[];
   consentedAt: string | null;
   updatedAt: string | null;
+}
+
+export interface AgentOpenLoopItem {
+  id: number;
+  sourceKey: string;
+  title: string;
+  category: string;
+  deadlineAt: string | null;
+  sourceUrl: string | null;
+  status: "OPEN" | "DONE" | "DISMISSED";
+  lastRemindedAt: string | null;
+  createdAt: string | null;
 }
 
 export interface AgentMemoryItem {
@@ -78,6 +93,11 @@ async function request<T>(
       if (refreshed) {
         return request<T>(coreUrl, externalToken, path, init, true);
       }
+    } else if (typeof window !== "undefined" && (window as unknown as { ReactNativeWebView?: { postMessage: (msg: string) => void } }).ReactNativeWebView) {
+      // 단독 앱 모드: 앱에 Refresh Token 재발급 요청
+      (window as unknown as { ReactNativeWebView: { postMessage: (msg: string) => void } }).ReactNativeWebView.postMessage(
+        JSON.stringify({ type: "TOKEN_EXPIRED" }),
+      );
     }
     clearAgentToken();
   }
@@ -115,10 +135,40 @@ export const meApi = (coreUrl: string, externalToken: () => string) => ({
     ).profile,
   listMemories: async () =>
     (await request<{ memories: AgentMemoryItem[] }>(coreUrl, externalToken, "/memories")).memories,
+  createMemory: async (factText: string, category = "general") =>
+    (
+      await request<{ memory: AgentMemoryItem }>(coreUrl, externalToken, "/memories", {
+        method: "POST",
+        body: JSON.stringify({ factText, category }),
+      })
+    ).memory,
+  updateMemory: async (memoryId: number, factText: string, category?: string) =>
+    (
+      await request<{ memory: AgentMemoryItem }>(coreUrl, externalToken, `/memories/${memoryId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ factText, ...(category ? { category } : {}) }),
+      })
+    ).memory,
   deleteMemory: (memoryId: number) =>
     request<{ ok: boolean }>(coreUrl, externalToken, `/memories/${memoryId}`, { method: "DELETE" }),
   clearMemories: () =>
     request<{ ok: boolean; deleted: number }>(coreUrl, externalToken, "/memories", { method: "DELETE" }),
+  listOpenLoops: async (status: "OPEN" | "DONE" | "DISMISSED" = "OPEN") =>
+    (await request<{ items: AgentOpenLoopItem[] }>(coreUrl, externalToken, `/open-loops?status=${status}`)).items,
+  updateOpenLoop: async (loopId: number, status: "OPEN" | "DONE" | "DISMISSED") =>
+    (
+      await request<{ item: AgentOpenLoopItem }>(coreUrl, externalToken, `/open-loops/${loopId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      })
+    ).item,
+  triggerOnboardingPreview: () =>
+    request<{ ok: boolean; created: boolean; message?: ServerAgentMessage }>(
+      coreUrl,
+      externalToken,
+      "/onboarding-preview",
+      { method: "POST" },
+    ),
   deleteAccount: async () => {
     const out = await request<{ ok: boolean }>(coreUrl, externalToken, "", { method: "DELETE" });
     clearAgentToken();

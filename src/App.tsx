@@ -73,6 +73,8 @@ export default function App() {
     setAgentProfile,
     reloadAgentProfile,
     unreadProactiveCount,
+    hasMoreTimeline,
+    loadOlderTimelineMessages,
     openAgentTimeline,
     syncServerTimeline,
     submitMessageFeedback,
@@ -474,31 +476,6 @@ export default function App() {
     [currentRoom.messages],
   );
 
-  // 플로팅 모드에서 아직 전체 화면으로 펼치지 않았으면 오버레이만 그린다
-  if (isFloatingMode && aiState !== "expanded") {
-    return (
-      <div className="fixed inset-0 h-full w-full select-none overflow-hidden bg-transparent">
-        <FloatingOverlayView
-          aiState={aiState}
-          setAiState={setAiState}
-          messages={currentRoom.messages}
-          currentMessage={lastAssistantMessage}
-          recognizedText={recognizedText || lastUserMessage?.content || ""}
-          setRecognizedText={setRecognizedText}
-          onSendMessage={sendMessage}
-          onConfirmTask={respondToConfirmation}
-          onClose={() => setAiState("closed")}
-          onExpand={handleExpandFromFloating}
-          isExpandDisabled={isLoading}
-          onCollapse={() => setAiState("answering")}
-          onRetry={() => {
-            if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
-          }}
-        />
-      </div>
-    );
-  }
-
   const filledRoomCount = rooms.filter((r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length > 0).length;
   const isTimelineActive = currentRoomId === AGENT_TIMELINE_ROOM_ID;
 
@@ -550,6 +527,32 @@ export default function App() {
       setLoginBusy(false);
     }
   }, [loginBusy, reloginIntip, reloadAgentProfile, showSnackbar]);
+
+  // 플로팅 모드에서 아직 전체 화면으로 펼치지 않았으면 오버레이만 그린다 (모든 훅 선언 이후에 분기)
+  if (isFloatingMode && aiState !== "expanded") {
+    return (
+      <div className="fixed inset-0 h-full w-full select-none overflow-hidden bg-transparent">
+        <FloatingOverlayView
+          aiState={aiState}
+          setAiState={setAiState}
+          messages={currentRoom.messages}
+          currentMessage={lastAssistantMessage}
+          recognizedText={recognizedText || lastUserMessage?.content || ""}
+          setRecognizedText={setRecognizedText}
+          onSendMessage={sendMessage}
+          onStopGeneration={stopGeneration}
+          onConfirmTask={respondToConfirmation}
+          onClose={() => setAiState("closed")}
+          onExpand={handleExpandFromFloating}
+          isExpandDisabled={isLoading}
+          onCollapse={() => setAiState("answering")}
+          onRetry={() => {
+            if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
+          }}
+        />
+      </div>
+    );
+  }
 
   const navProps = {
     rooms,
@@ -645,34 +648,59 @@ export default function App() {
             </div>
           ) : (
             <div className="flex w-full max-w-reading flex-col items-center">
+              {isTimelineActive && hasMoreTimeline && (
+                <button
+                  type="button"
+                  onClick={() => void loadOlderTimelineMessages()}
+                  className="state-layer mb-4 h-9 rounded-full border border-outline-variant bg-surface-container-low px-4 text-label-md text-on-surface-variant"
+                >
+                  이전 메시지 더 보기
+                </button>
+              )}
               {currentRoom.messages.map((msg, idx) => {
                 const prevUserMsg = currentRoom.messages
                   .slice(0, idx)
                   .reverse()
                   .find((m) => m.role === "user");
                 const lastUserQuery = prevUserMsg?.content;
+                const firstUnreadIdx = isTimelineActive
+                  ? currentRoom.messages.findIndex((m) => m.isProactive && !m.readAt)
+                  : -1;
 
                 return (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    lastUserQuery={lastUserQuery}
-                    isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
-                    onConfirmTask={respondToConfirmation}
-                    onProactiveFeedback={submitMessageFeedback}
-                    onRetry={(q) => {
-                      const queryToSend = q || lastUserQuery;
-                      if (queryToSend) sendMessage(queryToSend);
-                    }}
-                    onChipClick={(chip) => sendMessage(chip)}
-                    onConfirmAction={(payload) => {
-                      if (payload?.roomName) {
-                        sendMessage(
-                          `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`,
-                        );
-                      }
-                    }}
-                  />
+                  <div key={msg.id} className="w-full">
+                    {idx === firstUnreadIdx && idx > 0 && (
+                      <div className="my-4 flex items-center gap-3" role="separator" aria-label="여기까지 읽었어요">
+                        <span className="h-px flex-1 bg-outline-variant" />
+                        <span className="text-label-md text-on-surface-variant">여기까지 읽었어요</span>
+                        <span className="h-px flex-1 bg-outline-variant" />
+                      </div>
+                    )}
+                    <MessageBubble
+                      message={msg}
+                      lastUserQuery={lastUserQuery}
+                      isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
+                      onConfirmTask={respondToConfirmation}
+                      onProactiveFeedback={submitMessageFeedback}
+                      onAction={(url) => {
+                        if (url) window.open(url, "_blank", "noopener,noreferrer");
+                      }}
+                      onRetry={(q) => {
+                        const queryToSend = q || lastUserQuery;
+                        if (queryToSend) sendMessage(queryToSend);
+                      }}
+                      onChipClick={(chip) => sendMessage(chip)}
+                      onConfirmAction={(payload) => {
+                        if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
+                          sendMessage(payload.prompt.trim());
+                        } else if (payload?.roomName) {
+                          sendMessage(
+                            `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`,
+                          );
+                        }
+                      }}
+                    />
+                  </div>
                 );
               })}
             </div>
@@ -687,7 +715,7 @@ export default function App() {
             style={{ bottom: "calc(var(--composer-h, 120px) + 4px)" }}
           >
             <ArrowDown className="h-4 w-4" />
-            {isLoading ? "새 답변" : "맨 아래로"}
+            {isLoading ? "새 답변" : unreadProactiveCount > 0 ? "새 메시지" : "맨 아래로"}
           </button>
         )}
 
@@ -714,7 +742,12 @@ export default function App() {
         runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
         jobs={jobs}
         me={me}
-        onAccountDeleted={handleClearHistory}
+        onAccountDeleted={() => {
+          handleClearHistory();
+          if ((window as any).ReactNativeWebView) {
+            (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "LOGOUT" }));
+          }
+        }}
       />
 
       <AgentOnboardingDialog

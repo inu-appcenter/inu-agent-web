@@ -188,6 +188,8 @@ export interface ChatMessage {
   sourceType?: string;
   /** 선톡 피드백 상태 */
   feedback?: "NONE" | "HELPFUL" | "DISMISSED" | "MUTE_TOPIC";
+  /** 선톡 하단 원탭 실행 버튼 목록 */
+  actions?: Array<{ type: string; label: string; prompt?: string; url?: string }>;
   /** 서버 읽음 처리 시각 */
   readAt?: string | null;
 }

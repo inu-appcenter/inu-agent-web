@@ -547,6 +547,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   const [agentProfile, setAgentProfile] = useState<AgentUserProfile | null>(null);
   const [agentProfileLoaded, setAgentProfileLoaded] = useState(false);
+  const [timelineCursor, setTimelineCursor] = useState<number | null>(null);
+  const [hasMoreTimeline, setHasMoreTimeline] = useState(false);
 
   const openAgentTimeline = useCallback(() => {
     setRooms((prev) => {
@@ -568,7 +570,31 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       ];
     });
     setCurrentRoomId(AGENT_TIMELINE_ROOM_ID);
-  }, []);
+
+    // 직접 에이전트 탭에 진입한 경우 미읽음 선톡 메시지를 일괄 읽음 처리한다.
+    const timeline = roomsRef.current.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
+    const unreadIds = (timeline?.messages || [])
+      .filter((m) => m.isProactive && !m.readAt && typeof m.serverMessageId === "number")
+      .map((m) => m.serverMessageId!);
+    if (unreadIds.length > 0) {
+      const nowIso = new Date().toISOString();
+      setRooms((prev) =>
+        prev.map((r) =>
+          r.id !== AGENT_TIMELINE_ROOM_ID
+            ? r
+            : {
+                ...r,
+                messages: r.messages.map((m) =>
+                  m.serverMessageId && unreadIds.includes(m.serverMessageId)
+                    ? { ...m, readAt: m.readAt || nowIso }
+                    : m,
+                ),
+              },
+        ),
+      );
+      void Promise.allSettled(unreadIds.map((id) => me.markRead(id)));
+    }
+  }, [me]);
 
   const unreadProactiveCount = useMemo(() => {
     const timelineRoom = rooms.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
@@ -597,9 +623,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   );
 
   /** 서버 영속 메시지를 전용 에이전트 타임라인 방에 병합 */
-  const syncServerTimeline = useCallback(async (): Promise<boolean> => {
+  const syncServerTimeline = useCallback(async (beforeId?: number): Promise<boolean> => {
     try {
-      const page = await me.listMessages(30);
+      const page = await me.listMessages(30, beforeId);
+      setHasMoreTimeline(Boolean(page.hasMore));
+      setTimelineCursor(page.nextCursor ?? null);
       const mapped: ChatMessage[] = page.messages.map((m) => ({
         id: `srv-${m.id}`,
         serverMessageId: m.id,
@@ -607,6 +635,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         isProactive: m.role === "PROACTIVE",
         sourceType: m.sourceType,
         feedback: m.feedback,
+        actions: Array.isArray(m.actions) ? m.actions : undefined,
         readAt: m.readAt ?? null,
         content: m.content,
         cards: m.cards,
@@ -2316,6 +2345,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     setAgentProfile,
     reloadAgentProfile,
     unreadProactiveCount,
+    hasMoreTimeline,
+    loadOlderTimelineMessages: useCallback(async () => {
+      if (!hasMoreTimeline || !timelineCursor) return false;
+      return syncServerTimeline(timelineCursor);
+    }, [hasMoreTimeline, timelineCursor, syncServerTimeline]),
     openAgentTimeline,
     syncServerTimeline,
     submitMessageFeedback,

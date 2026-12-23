@@ -397,7 +397,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     >
       {message.isProactive && (
         <div className="mb-2 inline-flex items-center rounded-full bg-primary-container px-2.5 py-0.5 text-label-md text-on-primary-container">
-          먼저 챙겨드렸어요
+          {message.sourceType === "MORNING_BRIEF"
+            ? "데일리 브리핑"
+            : message.sourceType === "NOTICE_ALERT"
+              ? "맞춤 공지"
+              : message.sourceType === "RECIPE"
+                ? "맞춤 알림"
+                : message.sourceType === "ONBOARDING"
+                  ? "활용법"
+                  : "먼저 챙겨드렸어요"}
         </div>
       )}
       <WorkTrace message={message} answering={Boolean(cleanContent)} />
@@ -461,6 +469,33 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </div>
       )}
 
+      {!message.isStreaming && message.isProactive && message.actions && message.actions.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {message.actions.map((act, idx) =>
+            act.type === "LINK" && act.url ? (
+              <a
+                key={`${act.label}-${idx}`}
+                href={resolveWebHref(act.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="state-layer inline-flex h-9 items-center rounded-full border border-outline-variant bg-surface-container-low px-3.5 text-label-md text-on-surface transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+              >
+                {act.label}
+              </a>
+            ) : act.prompt ? (
+              <button
+                key={`${act.label}-${idx}`}
+                type="button"
+                onClick={() => onChipClick?.(act.prompt!)}
+                className="state-layer inline-flex h-9 items-center rounded-full bg-secondary-container px-3.5 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+              >
+                {act.label}
+              </button>
+            ) : null,
+          )}
+        </div>
+      )}
+
       {!message.isStreaming && message.isProactive && message.serverMessageId && onProactiveFeedback && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
@@ -474,7 +509,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 : "border-outline-variant text-on-surface-variant",
             )}
           >
-            {message.feedback === "HELPFUL" ? "도움됐어요" : "도움됐어요"}
+            {message.feedback === "HELPFUL" ? "도움됨 기록됨" : "도움됐어요"}
+          </button>
+          <button
+            type="button"
+            disabled={message.feedback === "DISMISSED"}
+            onClick={() => onProactiveFeedback(message.serverMessageId!, "DISMISSED", message.sourceType)}
+            className={cn(
+              "state-layer h-8 rounded-full border px-3 text-label-md",
+              message.feedback === "DISMISSED"
+                ? "border-outline text-on-surface-variant opacity-60"
+                : "border-outline-variant text-on-surface-variant",
+            )}
+          >
+            {message.feedback === "DISMISSED" ? "덜 보기 적용됨" : "덜 보기"}
           </button>
           <button
             type="button"
