@@ -1,0 +1,129 @@
+/**
+ * inu-agent-core /api/v1/me/* API 클라이언트 (영속 대화 · 읽음 · 피드백 · 프로필 · 장기 기억 · 탈퇴).
+ */
+import { clearAgentToken, exchangeAgentToken, getAgentAuthHeaders, getAgentToken } from "./agentAuth";
+
+export type MessageFeedbackType = "HELPFUL" | "DISMISSED" | "MUTE_TOPIC";
+
+export interface ServerAgentMessage {
+  id: number;
+  role: "USER" | "ASSISTANT" | "PROACTIVE";
+  sourceType: string;
+  content: string;
+  cards?: any[];
+  actions?: any[];
+  feedback?: "NONE" | MessageFeedbackType;
+  readAt?: string | null;
+  createdAt?: string | null;
+}
+
+export interface AgentUserProfile {
+  userId: string;
+  proactiveOptIn: boolean;
+  briefingEnabled: boolean;
+  briefingTime: string;
+  quietStart: string;
+  quietEnd: string;
+  maxDailyProactive: number;
+  department: string | null;
+  admissionYear: number | null;
+  interestTags: string[];
+  mutedTopics: string[];
+  consentedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AgentMemoryItem {
+  id: number;
+  factText: string;
+  category: string;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export class MeApiError extends Error {
+  constructor(public status: number) {
+    super(`me api ${status}`);
+  }
+}
+
+async function ensureToken(coreUrl: string, externalToken: () => string): Promise<string> {
+  const existing = getAgentToken();
+  if (existing) return existing;
+  const ext = externalToken();
+  if (!ext) throw new MeApiError(401);
+  const exchanged = await exchangeAgentToken(coreUrl, ext);
+  if (!exchanged) throw new MeApiError(401);
+  return exchanged;
+}
+
+async function request<T>(
+  coreUrl: string,
+  externalToken: () => string,
+  path: string,
+  init: RequestInit = {},
+  retried = false,
+): Promise<T> {
+  await ensureToken(coreUrl, externalToken);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...getAgentAuthHeaders(),
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  const res = await fetch(`${coreUrl}/api/v1/me${path}`, { ...init, headers });
+  if (res.status === 401 && !retried) {
+    const ext = externalToken();
+    if (ext) {
+      const refreshed = await exchangeAgentToken(coreUrl, ext, "INTIP", true);
+      if (refreshed) {
+        return request<T>(coreUrl, externalToken, path, init, true);
+      }
+    }
+    clearAgentToken();
+  }
+  if (!res.ok) throw new MeApiError(res.status);
+  return (await res.json()) as T;
+}
+
+export const meApi = (coreUrl: string, externalToken: () => string) => ({
+  listMessages: (limit = 30, beforeId?: number) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (beforeId) params.set("beforeId", String(beforeId));
+    return request<{ messages: ServerAgentMessage[]; hasMore: boolean; nextCursor: number | null }>(
+      coreUrl,
+      externalToken,
+      `/messages?${params.toString()}`,
+    );
+  },
+  markRead: (messageId: number) =>
+    request<{ ok: boolean }>(coreUrl, externalToken, `/messages/${messageId}/read`, { method: "POST" }),
+  sendFeedback: (messageId: number, feedback: MessageFeedbackType, topic?: string) =>
+    request<{ ok: boolean; feedback: MessageFeedbackType; mutedTopic?: string | null }>(
+      coreUrl,
+      externalToken,
+      `/messages/${messageId}/feedback`,
+      { method: "POST", body: JSON.stringify({ feedback, topic }) },
+    ),
+  getProfile: async () =>
+    (await request<{ profile: AgentUserProfile }>(coreUrl, externalToken, "/profile")).profile,
+  updateProfile: async (patch: Partial<Omit<AgentUserProfile, "userId" | "consentedAt" | "updatedAt">>) =>
+    (
+      await request<{ profile: AgentUserProfile }>(coreUrl, externalToken, "/profile", {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      })
+    ).profile,
+  listMemories: async () =>
+    (await request<{ memories: AgentMemoryItem[] }>(coreUrl, externalToken, "/memories")).memories,
+  deleteMemory: (memoryId: number) =>
+    request<{ ok: boolean }>(coreUrl, externalToken, `/memories/${memoryId}`, { method: "DELETE" }),
+  clearMemories: () =>
+    request<{ ok: boolean; deleted: number }>(coreUrl, externalToken, "/memories", { method: "DELETE" }),
+  deleteAccount: async () => {
+    const out = await request<{ ok: boolean }>(coreUrl, externalToken, "", { method: "DELETE" });
+    clearAgentToken();
+    return out;
+  },
+});
+
+export type MeApi = ReturnType<typeof meApi>;

@@ -42,6 +42,8 @@ interface MessageBubbleProps {
   isTaskActive?: boolean;
   /** 승인 카드 응답 (Agent Task 런타임) */
   onConfirmTask?: (approved: boolean) => void;
+  /** 선톡 메시지 피드백 콜백 */
+  onProactiveFeedback?: (serverMessageId: number, feedback: "HELPFUL" | "DISMISSED" | "MUTE_TOPIC", topic?: string) => void;
 }
 
 /**
@@ -337,6 +339,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   lastUserQuery,
   isTaskActive = false,
   onConfirmTask,
+  onProactiveFeedback,
 }) => {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -386,7 +389,17 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const processedContent = preprocessMarkdown(cleanContent);
 
   return (
-    <article id={`msg-${message.id}`} aria-label="챗불이 에이전트 답변" className="mb-8 w-full">
+    <article
+      id={`msg-${message.id}`}
+      data-server-message-id={message.serverMessageId}
+      aria-label={message.isProactive ? "챗불이 먼저 알려드림" : "챗불이 에이전트 답변"}
+      className="mb-8 w-full"
+    >
+      {message.isProactive && (
+        <div className="mb-2 inline-flex items-center rounded-full bg-primary-container px-2.5 py-0.5 text-label-md text-on-primary-container">
+          먼저 챙겨드렸어요
+        </div>
+      )}
       <WorkTrace message={message} answering={Boolean(cleanContent)} />
 
       {cleanContent && (
@@ -448,6 +461,36 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </div>
       )}
 
+      {!message.isStreaming && message.isProactive && message.serverMessageId && onProactiveFeedback && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={message.feedback === "HELPFUL"}
+            onClick={() => onProactiveFeedback(message.serverMessageId!, "HELPFUL", message.sourceType)}
+            className={cn(
+              "state-layer h-8 rounded-full border px-3 text-label-md",
+              message.feedback === "HELPFUL"
+                ? "border-primary bg-primary-container text-on-primary-container"
+                : "border-outline-variant text-on-surface-variant",
+            )}
+          >
+            {message.feedback === "HELPFUL" ? "도움됐어요" : "도움됐어요"}
+          </button>
+          <button
+            type="button"
+            disabled={message.feedback === "MUTE_TOPIC"}
+            onClick={() => onProactiveFeedback(message.serverMessageId!, "MUTE_TOPIC", message.sourceType)}
+            className={cn(
+              "state-layer h-8 rounded-full border px-3 text-label-md",
+              message.feedback === "MUTE_TOPIC"
+                ? "border-outline text-on-surface-variant opacity-60"
+                : "border-outline-variant text-on-surface-variant",
+            )}
+          >
+            {message.feedback === "MUTE_TOPIC" ? "비슷한 알림 줄임" : "이런 제안 덜 받기"}
+          </button>
+        </div>
+      )}
       {!message.isStreaming && (cleanContent || chips.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {cleanContent && (

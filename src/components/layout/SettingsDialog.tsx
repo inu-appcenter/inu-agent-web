@@ -13,7 +13,9 @@ import {
   type SourcePreference,
 } from "../../utils/integrations";
 import type { AgentJob, JobsApi } from "../../utils/jobs";
+import type { MeApi } from "../../utils/meApi";
 import { JobsSection } from "./JobsSection";
+import { PersonalizationSection } from "./PersonalizationSection";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -38,12 +40,17 @@ interface SettingsDialogProps {
   runner?: "app" | "extension" | "none";
   /** 설정 > 작업 탭: 에이전트 예약 작업 API */
   jobs?: JobsApi;
+  /** 설정 > 개인화 탭: 에이전트 프로필·기억 API */
+  me?: MeApi;
+  /** 에이전트 계정 전체 삭제 후 로컬 상태 정리 콜백 */
+  onAccountDeleted?: () => void;
 }
 
-type SettingsTab = "general" | "integrations" | "jobs";
+type SettingsTab = "general" | "integrations" | "jobs" | "personalization";
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "general", label: "일반" },
   { id: "integrations", label: "연동" },
+  { id: "personalization", label: "개인화" },
   { id: "jobs", label: "작업" },
 ];
 
@@ -75,6 +82,8 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   onIntipRelogin,
   runner = "none",
   jobs,
+  me,
+  onAccountDeleted,
 }) => {
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [deleting, setDeleting] = useState<AgentJob | null>(null);
@@ -140,7 +149,23 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
             })}
           </div>
 
-          {tab === "jobs" ? (
+          {tab === "personalization" ? (
+            <div
+              role="tabpanel"
+              id="settings-panel-personalization"
+              aria-labelledby="settings-tab-personalization"
+              className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6"
+            >
+              <Section title="개인화 및 기억">
+                <PersonalizationSection
+                  open={open && tab === "personalization"}
+                  api={me}
+                  onAskRelogin={onIntipRelogin}
+                  onAccountDeleted={onAccountDeleted}
+                />
+              </Section>
+            </div>
+          ) : tab === "jobs" ? (
             <div
               role="tabpanel"
               id="settings-panel-jobs"

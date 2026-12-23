@@ -64,6 +64,8 @@ export default function App() {
     flushRoomsToStorage,
     checkIntipAccount,
     jobs,
+    me,
+    submitMessageFeedback,
   } = useAgentStream({
     onHandoffDraft: handlePrefillPrompt,
     onRequestExpand: () => expandRequestRef.current(),
@@ -570,6 +572,7 @@ export default function App() {
                     lastUserQuery={lastUserQuery}
                     isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
                     onConfirmTask={respondToConfirmation}
+                    onProactiveFeedback={submitMessageFeedback}
                     onRetry={(q) => {
                       const queryToSend = q || lastUserQuery;
                       if (queryToSend) sendMessage(queryToSend);
@@ -623,6 +626,8 @@ export default function App() {
         onIntipRelogin={reloginIntip}
         runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
         jobs={jobs}
+        me={me}
+        onAccountDeleted={handleClearHistory}
       />
     </div>
   );

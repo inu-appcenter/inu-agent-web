@@ -180,6 +180,14 @@ export interface ChatMessage {
   plan?: PlanItem[];
   /** 단말기 작업 화면 (실시간 보기 · 넘겨받기) */
   browserSession?: BrowserSessionInfo;
+  /** 서버 영속 메시지 ID (딥링크 포커스·피드백·읽음 처리용) */
+  serverMessageId?: number;
+  /** 선제적 제안(선톡) 여부 */
+  isProactive?: boolean;
+  /** 선톡 출처 유형 (NOTICE_ALERT | MORNING_BRIEF | RECIPE) */
+  sourceType?: string;
+  /** 선톡 피드백 상태 */
+  feedback?: "NONE" | "HELPFUL" | "DISMISSED" | "MUTE_TOPIC";
 }
 
 export interface ChatRoom {
