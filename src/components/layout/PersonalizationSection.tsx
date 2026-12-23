@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { AgentMemoryItem, AgentUserProfile, MeApi } from "../../utils/meApi";
 import { MeApiError } from "../../utils/meApi";
+import { isStandaloneAppMode } from "../../utils/agentAuth";
 import { cn } from "../m3/cn";
 import { useSnackbar } from "../m3/Snackbar";
 
@@ -267,7 +268,8 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
 
       <div className="border-t border-outline-variant pt-4">
         <p className="mb-3 text-body-sm text-on-surface-variant">
-          에이전트 서버에 저장된 대화 기록, 개인화 설정, 기억을 모두 지울 수 있어요. 인팁 계정은 그대로 유지돼요.
+          에이전트 서버에 저장된 대화 기록, 개인화 설정, 기억을 모두 지울 수 있어요.{" "}
+          {isStandaloneAppMode() ? "학교 포털 계정은 그대로 유지돼요." : "인팁 계정은 그대로 유지돼요."}
         </p>
         <button
           type="button"

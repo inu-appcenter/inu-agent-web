@@ -17,11 +17,36 @@ export interface AgentExchangeResponse {
 const SESSION_KEY = "inu_agent_jwt";
 const SESSION_EXP_KEY = "inu_agent_jwt_exp";
 const SESSION_SRC_KEY = "inu_agent_jwt_src";
+const SESSION_STANDALONE_KEY = "inu_agent_standalone_mode";
 
 let memoryToken = "";
 let memoryExpiresAt = 0;
 let memorySourceKey = "";
+let memoryStandalone = false;
 let inFlightExchange: Promise<string | null> | null = null;
+
+export function setDirectAgentToken(accessToken: string, expiresInSec = 1800): void {
+  const clean = (accessToken || "").replace(/^Bearer\s+/i, "").trim();
+  if (!clean) return;
+  const ttlMs = Math.max(60, Number(expiresInSec || 1800)) * 1000;
+  memoryToken = clean;
+  memoryExpiresAt = Date.now() + ttlMs;
+  memorySourceKey = "DIRECT:AGENT_APP";
+  memoryStandalone = true;
+  writeSession(SESSION_KEY, memoryToken);
+  writeSession(SESSION_EXP_KEY, String(memoryExpiresAt));
+  writeSession(SESSION_SRC_KEY, memorySourceKey);
+  writeSession(SESSION_STANDALONE_KEY, "1");
+}
+
+export function isStandaloneAppMode(): boolean {
+  if (memoryStandalone || readSession(SESSION_STANDALONE_KEY) === "1") return true;
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("host") === "agent-app") return true;
+  }
+  return false;
+}
 
 function readSession(key: string): string {
   try {

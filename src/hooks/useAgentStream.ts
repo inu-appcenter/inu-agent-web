@@ -23,7 +23,7 @@ import {
 import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 import { jobsApi } from "../utils/jobs";
-import { exchangeAgentToken, getAgentAuthHeaders, getAgentToken } from "../utils/agentAuth";
+import { exchangeAgentToken, getAgentAuthHeaders, getAgentToken, setDirectAgentToken } from "../utils/agentAuth";
 import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
 
 export const AGENT_TIMELINE_ROOM_ID = "agent-timeline";
@@ -715,15 +715,30 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     if (initialMsgId) focusByMessageId(initialMsgId);
 
     const onMessage = (ev: MessageEvent) => {
-      if (!isTrustedMessage(ev)) return;
       const data = ev.data;
-      if (data && typeof data === "object" && data.type === "FOCUS_MESSAGE") {
+      if (!data || typeof data !== "object") return;
+      // 단독 앱(inu-agent-app) WebView가 주입하는 자체 세션 JWT 수신 (same-origin 검증)
+      if (
+        data.type === "AGENT_SESSION_TOKEN" &&
+        typeof data.accessToken === "string" &&
+        ev.origin === window.location.origin
+      ) {
+        setDirectAgentToken(data.accessToken, typeof data.expiresIn === "number" ? data.expiresIn : 1800);
+        serverSyncedRef.current = true;
+        void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
+          if (prof) setAgentProfile(prof);
+          setAgentProfileLoaded(true);
+        });
+        return;
+      }
+      if (!isTrustedMessage(ev)) return;
+      if (data.type === "FOCUS_MESSAGE") {
         focusByMessageId(data.messageId);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [me, openAgentTimeline]);
+  }, [me, openAgentTimeline, syncServerTimeline]);
 
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
