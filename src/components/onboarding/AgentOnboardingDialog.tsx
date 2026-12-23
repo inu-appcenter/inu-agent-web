@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { AgentUserProfile, MeApi } from "../../utils/meApi";
 import { Dialog } from "../m3/Dialog";
 import { cn } from "../m3/cn";
@@ -150,6 +150,9 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
   }, [phase, me, briefingTime, selectedTags, onSyncTimeline, onCompleted]);
 
   const busy = phase === "running";
+  const completedCount = stepStatuses.filter((s) => s === "done").length;
+  const progress = steps.length > 0 ? completedCount / steps.length : 0;
+  const isReconfigure = Boolean(initialProfile?.proactiveOptIn);
 
   return (
     <Dialog
@@ -178,14 +181,37 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
             질문하기 전에 학과 공지와 오늘 일정을 먼저 챙겨드려요.
           </p>
 
-          <ul aria-label="연결 항목" className="mt-6 space-y-2">
+          <div
+            className="mt-5 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
+            role="progressbar"
+            aria-label="연결 진행률"
+            aria-valuemin={0}
+            aria-valuemax={steps.length}
+            aria-valuenow={completedCount}
+          >
+            <div
+              className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+              style={{ transform: `scaleX(${progress})` }}
+            />
+          </div>
+
+          <ul aria-label="연결 항목" className="mt-4 space-y-2">
             {steps.map((step, idx) => {
               const status = stepStatuses[idx];
+              const isLast = idx === steps.length - 1;
+              const statusLabel =
+                status === "connecting"
+                  ? "연결 중"
+                  : status === "done"
+                    ? "연결됨"
+                    : status === "error"
+                      ? "실패"
+                      : null;
               return (
                 <li
                   key={step.id}
                   className={cn(
-                    "flex items-center gap-3.5 rounded-2xl px-4 py-3.5 transition-[background-color,border-color] duration-200 motion-reduce:transition-none",
+                    "relative flex items-center gap-3.5 rounded-2xl px-4 py-3.5 transition-[background-color,opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                     status === "done"
                       ? "bg-primary-container/40"
                       : status === "error"
@@ -195,11 +221,38 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
                           : "bg-surface-container-low",
                   )}
                 >
-                  <StepIndicator status={status} />
+                  <div className="relative flex flex-col items-center self-stretch justify-center">
+                    <StepIndicator status={status} />
+                    {!isLast && (
+                      <span
+                        aria-hidden
+                        className="absolute top-[calc(50%+16px)] h-5 w-0.5 overflow-hidden rounded-full bg-outline-variant/60"
+                      >
+                        <span
+                          className="block h-full w-full origin-top bg-primary transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+                          style={{ transform: `scaleY(${status === "done" ? 1 : 0})` }}
+                        />
+                      </span>
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-title-sm text-on-surface">{step.title}</div>
                     <p className="mt-0.5 text-body-sm text-on-surface-variant">{step.description}</p>
                   </div>
+                  {statusLabel && (
+                    <span
+                      className={cn(
+                        "shrink-0 text-label-md tabular-nums transition-opacity duration-200 motion-reduce:transition-none",
+                        status === "done"
+                          ? "text-primary"
+                          : status === "error"
+                            ? "text-error"
+                            : "text-on-surface-variant",
+                      )}
+                    >
+                      {statusLabel}
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -271,7 +324,9 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
                 ? "연결을 마쳤어요"
                 : phase === "error"
                   ? "다시 시도하기"
-                  : "동의하고 시작하기"}
+                  : isReconfigure
+                    ? "설정 저장하고 다시 연결하기"
+                    : "동의하고 시작하기"}
           </button>
           <button
             type="button"
@@ -293,7 +348,7 @@ const StepIndicator: React.FC<{ status: StepStatus }> = ({ status }) => {
       className={cn(
         "relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
         status === "done"
-          ? "scale-100 border-primary bg-primary text-on-primary opacity-100"
+          ? "onboarding-step-pop border-primary bg-primary text-on-primary opacity-100"
           : status === "error"
             ? "scale-100 border-error bg-error text-on-error opacity-100"
             : status === "connecting"
@@ -304,10 +359,16 @@ const StepIndicator: React.FC<{ status: StepStatus }> = ({ status }) => {
     >
       {status === "connecting" && <Loader2 className="h-4 w-4 animate-spin" />}
       {status === "done" && (
-        <Check
-          className="h-4 w-4 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-          strokeWidth={2.4}
-        />
+        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none">
+          <path
+            d="M3.5 8.5L6.5 11.5L12.5 4.5"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="onboarding-check-path"
+          />
+        </svg>
       )}
       {status === "error" && <span className="text-label-md font-semibold">!</span>}
     </div>
