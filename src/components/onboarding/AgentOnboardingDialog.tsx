@@ -3,6 +3,7 @@ import { Check, Loader2 } from "lucide-react";
 import type { AgentUserProfile, MeApi } from "../../utils/meApi";
 import { Dialog } from "../m3/Dialog";
 import { cn } from "../m3/cn";
+import { isStandaloneAppMode } from "../../utils/agentAuth";
 
 type StepStatus = "idle" | "connecting" | "done" | "error";
 
@@ -12,7 +13,7 @@ interface StepItem {
   description: string;
 }
 
-const CONNECTION_STEPS: StepItem[] = [
+const getConnectionSteps = (): StepItem[] => [
   {
     id: "notice",
     title: "학과·학번 맞춤 공지",
@@ -30,7 +31,7 @@ const CONNECTION_STEPS: StepItem[] = [
   },
   {
     id: "push",
-    title: "INTIP 알림 채널",
+    title: isStandaloneAppMode() ? "앱 푸시 알림" : "INTIP 알림 채널",
     description: "중요한 선톡만 야간 시간을 피해 조용히 알려요",
   },
 ];
@@ -60,7 +61,8 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     initialProfile?.interestTags?.length ? initialProfile.interestTags : ["장학", "학사"],
   );
   const [briefingTime, setBriefingTime] = useState<string>(initialProfile?.briefingTime || "08:00");
-  const [stepStatuses, setStepStatuses] = useState<StepStatus[]>(() => CONNECTION_STEPS.map(() => "idle"));
+  const steps = getConnectionSteps();
+  const [stepStatuses, setStepStatuses] = useState<StepStatus[]>(() => steps.map(() => "idle"));
   const [phase, setPhase] = useState<"idle" | "running" | "done" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -76,7 +78,7 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     if (!open) return;
     setSelectedTags(initialProfile?.interestTags?.length ? initialProfile.interestTags : ["장학", "학사"]);
     setBriefingTime(initialProfile?.briefingTime || "08:00");
-    setStepStatuses(CONNECTION_STEPS.map(() => "idle"));
+    setStepStatuses(getConnectionSteps().map(() => "idle"));
     setPhase("idle");
     setErrorMessage(null);
   }, [open, initialProfile]);
@@ -94,7 +96,7 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     if (phase === "running" || phase === "done") return;
     setPhase("running");
     setErrorMessage(null);
-    setStepStatuses(CONNECTION_STEPS.map(() => "idle"));
+    setStepStatuses(getConnectionSteps().map(() => "idle"));
 
     // 1단계: 학과·학번 맞춤 공지 확인
     setStatusAt(0, "connecting");
@@ -177,7 +179,7 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
           </p>
 
           <ul aria-label="연결 항목" className="mt-6 space-y-2">
-            {CONNECTION_STEPS.map((step, idx) => {
+            {steps.map((step, idx) => {
               const status = stepStatuses[idx];
               return (
                 <li

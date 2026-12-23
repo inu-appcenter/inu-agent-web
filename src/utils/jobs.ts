@@ -23,13 +23,20 @@ export class JobsError extends Error {
   }
 }
 
+import { getAgentAuthHeaders, getAgentToken } from "./agentAuth";
+
 function headers(token: string): Record<string, string> {
+  const out: Record<string, string> = { ...getAgentAuthHeaders() };
   const clean = token.replace(/^Bearer\s+/i, "").trim();
-  return { Authorization: `Bearer ${clean}`, Auth: clean };
+  if (clean) {
+    out.Authorization = `Bearer ${clean}`;
+    out.Auth = clean;
+  }
+  return out;
 }
 
 async function call<T>(coreUrl: string, token: string, path: string, init: RequestInit = {}): Promise<T> {
-  if (!token) throw new JobsError(401);
+  if (!token && !getAgentToken()) throw new JobsError(401);
   const res = await fetch(`${coreUrl}/api/v1/agent/jobs${path}`, { ...init, headers: headers(token) });
   if (!res.ok) throw new JobsError(res.status);
   return (await res.json()) as T;
