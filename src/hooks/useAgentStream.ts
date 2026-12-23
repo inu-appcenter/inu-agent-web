@@ -23,6 +23,8 @@ import {
 import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 import { jobsApi } from "../utils/jobs";
+import { exchangeAgentToken, getAgentAuthHeaders, getAgentToken } from "../utils/agentAuth";
+import { meApi, type MessageFeedbackType } from "../utils/meApi";
 
 const agentWebBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -537,6 +539,111 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   /** 설정 > 작업 탭: 에이전트 예약 작업 */
   const jobs = useMemo(() => jobsApi(CORE_URL, resolveAuthToken), [resolveAuthToken]);
+
+  /** 에이전트 자체 영속 API (대화·프로필·기억·피드백) */
+  const me = useMemo(() => meApi(CORE_URL, resolveAuthToken), [resolveAuthToken]);
+
+  /** 선톡 메시지 피드백 제출 */
+  const submitMessageFeedback = useCallback(
+    async (serverMessageId: number, feedback: MessageFeedbackType, topic?: string) => {
+      try {
+        await me.sendFeedback(serverMessageId, feedback, topic);
+        setRooms((prev) =>
+          prev.map((r) => ({
+            ...r,
+            messages: r.messages.map((m) =>
+              m.serverMessageId === serverMessageId ? { ...m, feedback } : m,
+            ),
+          })),
+        );
+      } catch {
+        // 피드백 실패는 UI를 깨뜨리지 않는다
+      }
+    },
+    [me],
+  );
+
+  // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 서버 영속 스레드 동기화
+  const serverSyncedRef = useRef<boolean>(false);
+  useEffect(() => {
+    let cancelled = false;
+    const syncServerMessages = async () => {
+      const extToken = resolveAuthToken();
+      if (!extToken && !getAgentToken()) return;
+      if (!getAgentToken() && extToken) {
+        const exchanged = await exchangeAgentToken(
+          CORE_URL,
+          extToken,
+          clientTenant === "UNIDORM" ? "UNIDORM" : "INTIP",
+        );
+        if (!exchanged || cancelled) return;
+      }
+      if (serverSyncedRef.current || cancelled) return;
+      serverSyncedRef.current = true;
+      try {
+        const page = await me.listMessages(30);
+        if (cancelled || !page.messages.length) return;
+        const mapped: ChatMessage[] = page.messages.map((m) => ({
+          id: `srv-${m.id}`,
+          serverMessageId: m.id,
+          role: m.role === "USER" ? "user" : "assistant",
+          isProactive: m.role === "PROACTIVE",
+          sourceType: m.sourceType,
+          feedback: m.feedback,
+          content: m.content,
+          cards: m.cards,
+          timestamp: m.createdAt || new Date().toISOString(),
+        }));
+        setRooms((prev) => {
+          const targetId = currentRoomIdRef.current;
+          return prev.map((r) => {
+            if (r.id !== targetId) return r;
+            const existingIds = new Set(
+              r.messages.map((msg) => msg.serverMessageId).filter((v): v is number => typeof v === "number"),
+            );
+            const missing = mapped.filter((msg) => !existingIds.has(msg.serverMessageId!));
+            if (!missing.length) return r;
+            return { ...r, messages: [...missing, ...r.messages] };
+          });
+        });
+      } catch {
+        serverSyncedRef.current = false;
+      }
+    };
+    void syncServerMessages();
+    return () => {
+      cancelled = true;
+    };
+  }, [clientContext, clientTenant, me, resolveAuthToken]);
+
+  // URL 쿼리 ?messageId= 또는 부모 postMessage FOCUS_MESSAGE 수신 시 해당 선톡으로 스크롤 및 읽음 처리
+  useEffect(() => {
+    const focusByMessageId = (rawId: unknown) => {
+      const id = Number(rawId);
+      if (!Number.isFinite(id) || id <= 0) return;
+      void me.markRead(id).catch(() => undefined);
+      setTimeout(() => {
+        const el = document.querySelector(`[data-server-message-id="${id}"]`);
+        if (el && "scrollIntoView" in el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 200);
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const initialMsgId = params.get("messageId");
+    if (initialMsgId) focusByMessageId(initialMsgId);
+
+    const onMessage = (ev: MessageEvent) => {
+      if (!isTrustedMessage(ev)) return;
+      const data = ev.data;
+      if (data && typeof data === "object" && data.type === "FOCUS_MESSAGE") {
+        focusByMessageId(data.messageId);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [me]);
 
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
@@ -1661,6 +1768,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "X-AppCenter-Client": clientTenant,
+        ...getAgentAuthHeaders(),
       };
       if (authToken) {
         headers["Authorization"] = authToken.startsWith("Bearer ") ? authToken : `Bearer ${authToken}`;
@@ -2080,5 +2188,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     flushRoomsToStorage,
     checkIntipAccount,
     jobs,
+    me,
+    submitMessageFeedback,
   };
 }
