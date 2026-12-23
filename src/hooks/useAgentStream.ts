@@ -24,7 +24,9 @@ import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 import { jobsApi } from "../utils/jobs";
 import { exchangeAgentToken, getAgentAuthHeaders, getAgentToken } from "../utils/agentAuth";
-import { meApi, type MessageFeedbackType } from "../utils/meApi";
+import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
+
+export const AGENT_TIMELINE_ROOM_ID = "agent-timeline";
 
 const agentWebBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -543,6 +545,37 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   /** 에이전트 자체 영속 API (대화·프로필·기억·피드백) */
   const me = useMemo(() => meApi(CORE_URL, resolveAuthToken), [resolveAuthToken]);
 
+  const [agentProfile, setAgentProfile] = useState<AgentUserProfile | null>(null);
+  const [agentProfileLoaded, setAgentProfileLoaded] = useState(false);
+
+  const openAgentTimeline = useCallback(() => {
+    setRooms((prev) => {
+      const existing = prev.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
+      if (existing) {
+        if (existing.title === "에이전트 타임라인") {
+          return prev.map((r) => (r.id === AGENT_TIMELINE_ROOM_ID ? { ...r, title: "에이전트" } : r));
+        }
+        return prev;
+      }
+      return [
+        {
+          id: AGENT_TIMELINE_ROOM_ID,
+          title: "에이전트",
+          createdAt: Date.now(),
+          messages: [],
+        },
+        ...prev,
+      ];
+    });
+    setCurrentRoomId(AGENT_TIMELINE_ROOM_ID);
+  }, []);
+
+  const unreadProactiveCount = useMemo(() => {
+    const timelineRoom = rooms.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
+    if (!timelineRoom) return 0;
+    return timelineRoom.messages.filter((m) => m.isProactive && !m.readAt).length;
+  }, [rooms]);
+
   /** 선톡 메시지 피드백 제출 */
   const submitMessageFeedback = useCallback(
     async (serverMessageId: number, feedback: MessageFeedbackType, topic?: string) => {
@@ -563,13 +596,62 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     [me],
   );
 
-  // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 서버 영속 스레드 동기화
+  /** 서버 영속 메시지를 전용 에이전트 타임라인 방에 병합 */
+  const syncServerTimeline = useCallback(async (): Promise<boolean> => {
+    try {
+      const page = await me.listMessages(30);
+      const mapped: ChatMessage[] = page.messages.map((m) => ({
+        id: `srv-${m.id}`,
+        serverMessageId: m.id,
+        role: m.role === "USER" ? "user" : "assistant",
+        isProactive: m.role === "PROACTIVE",
+        sourceType: m.sourceType,
+        feedback: m.feedback,
+        readAt: m.readAt ?? null,
+        content: m.content,
+        cards: m.cards,
+        timestamp: m.createdAt || new Date().toISOString(),
+      }));
+      setRooms((prev) => {
+        const hasTimeline = prev.some((r) => r.id === AGENT_TIMELINE_ROOM_ID);
+        if (!hasTimeline) {
+          if (mapped.length === 0) return prev;
+          return [
+            {
+              id: AGENT_TIMELINE_ROOM_ID,
+              title: "에이전트",
+              createdAt: Date.now(),
+              messages: mapped,
+            },
+            ...prev,
+          ];
+        }
+        return prev.map((r) => {
+          if (r.id !== AGENT_TIMELINE_ROOM_ID) return r;
+          const nextTitle = r.title === "에이전트 타임라인" ? "에이전트" : r.title;
+          const existingIds = new Set(
+            r.messages.map((msg) => msg.serverMessageId).filter((v): v is number => typeof v === "number"),
+          );
+          const missing = mapped.filter((msg) => !existingIds.has(msg.serverMessageId!));
+          if (!missing.length && nextTitle === r.title) return r;
+          return { ...r, title: nextTitle, messages: missing.length ? [...missing, ...r.messages] : r.messages };
+        });
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [me]);
+
+  // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 프로필·타임라인 동기화
   const serverSyncedRef = useRef<boolean>(false);
   useEffect(() => {
     let cancelled = false;
     const syncServerMessages = async () => {
       const extToken = resolveAuthToken();
-      if (!extToken && !getAgentToken()) return;
+      if (!extToken && !getAgentToken()) {
+        return;
+      }
       if (!getAgentToken() && extToken) {
         const exchanged = await exchangeAgentToken(
           CORE_URL,
@@ -581,31 +663,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       if (serverSyncedRef.current || cancelled) return;
       serverSyncedRef.current = true;
       try {
-        const page = await me.listMessages(30);
-        if (cancelled || !page.messages.length) return;
-        const mapped: ChatMessage[] = page.messages.map((m) => ({
-          id: `srv-${m.id}`,
-          serverMessageId: m.id,
-          role: m.role === "USER" ? "user" : "assistant",
-          isProactive: m.role === "PROACTIVE",
-          sourceType: m.sourceType,
-          feedback: m.feedback,
-          content: m.content,
-          cards: m.cards,
-          timestamp: m.createdAt || new Date().toISOString(),
-        }));
-        setRooms((prev) => {
-          const targetId = currentRoomIdRef.current;
-          return prev.map((r) => {
-            if (r.id !== targetId) return r;
-            const existingIds = new Set(
-              r.messages.map((msg) => msg.serverMessageId).filter((v): v is number => typeof v === "number"),
-            );
-            const missing = mapped.filter((msg) => !existingIds.has(msg.serverMessageId!));
-            if (!missing.length) return r;
-            return { ...r, messages: [...missing, ...r.messages] };
-          });
-        });
+        const [prof] = await Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]);
+        if (!cancelled) {
+          if (prof) setAgentProfile(prof);
+          setAgentProfileLoaded(true);
+        }
       } catch {
         serverSyncedRef.current = false;
       }
@@ -614,20 +676,38 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     return () => {
       cancelled = true;
     };
-  }, [clientContext, clientTenant, me, resolveAuthToken]);
+  }, [clientContext, clientTenant, me, resolveAuthToken, syncServerTimeline]);
 
-  // URL 쿼리 ?messageId= 또는 부모 postMessage FOCUS_MESSAGE 수신 시 해당 선톡으로 스크롤 및 읽음 처리
+  // URL 쿼리 ?messageId= 또는 부모 postMessage FOCUS_MESSAGE 수신 시 에이전트 타임라인으로 이동 후 스크롤 및 읽음 처리
   useEffect(() => {
     const focusByMessageId = (rawId: unknown) => {
       const id = Number(rawId);
       if (!Number.isFinite(id) || id <= 0) return;
-      void me.markRead(id).catch(() => undefined);
+      openAgentTimeline();
+      void me
+        .markRead(id)
+        .then(() => {
+          const nowIso = new Date().toISOString();
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id !== AGENT_TIMELINE_ROOM_ID
+                ? r
+                : {
+                    ...r,
+                    messages: r.messages.map((m) =>
+                      m.serverMessageId === id ? { ...m, readAt: m.readAt || nowIso } : m,
+                    ),
+                  },
+            ),
+          );
+        })
+        .catch(() => undefined);
       setTimeout(() => {
         const el = document.querySelector(`[data-server-message-id="${id}"]`);
         if (el && "scrollIntoView" in el) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
         }
-      }, 200);
+      }, 250);
     };
 
     const params = new URLSearchParams(window.location.search);
@@ -643,7 +723,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [me]);
+  }, [me, openAgentTimeline]);
 
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
@@ -2189,6 +2269,12 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     checkIntipAccount,
     jobs,
     me,
+    agentProfile,
+    agentProfileLoaded,
+    setAgentProfile,
+    unreadProactiveCount,
+    openAgentTimeline,
+    syncServerTimeline,
     submitMessageFeedback,
   };
 }

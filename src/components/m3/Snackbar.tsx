@@ -51,7 +51,7 @@ export const SnackbarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             role="status"
             className="snackbar-in pointer-events-auto flex min-h-12 w-full max-w-[560px] items-center gap-2 rounded-shape-xs bg-inverse-surface py-1 pl-4 pr-2 text-inverse-on-surface shadow-elev-3"
           >
-            <span className="flex-1 py-2 text-body-md">{item.message}</span>
+            <span className="flex-1 py-2 text-body-md font-medium">{item.message}</span>
             {item.actionLabel && (
               <button
                 type="button"
