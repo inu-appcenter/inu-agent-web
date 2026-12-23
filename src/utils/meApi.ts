@@ -93,6 +93,11 @@ async function request<T>(
       if (refreshed) {
         return request<T>(coreUrl, externalToken, path, init, true);
       }
+    } else if (typeof window !== "undefined" && (window as unknown as { ReactNativeWebView?: { postMessage: (msg: string) => void } }).ReactNativeWebView) {
+      // 단독 앱 모드: 앱에 Refresh Token 재발급 요청
+      (window as unknown as { ReactNativeWebView: { postMessage: (msg: string) => void } }).ReactNativeWebView.postMessage(
+        JSON.stringify({ type: "TOKEN_EXPIRED" }),
+      );
     }
     clearAgentToken();
   }

@@ -476,31 +476,6 @@ export default function App() {
     [currentRoom.messages],
   );
 
-  // 플로팅 모드에서 아직 전체 화면으로 펼치지 않았으면 오버레이만 그린다
-  if (isFloatingMode && aiState !== "expanded") {
-    return (
-      <div className="fixed inset-0 h-full w-full select-none overflow-hidden bg-transparent">
-        <FloatingOverlayView
-          aiState={aiState}
-          setAiState={setAiState}
-          messages={currentRoom.messages}
-          currentMessage={lastAssistantMessage}
-          recognizedText={recognizedText || lastUserMessage?.content || ""}
-          setRecognizedText={setRecognizedText}
-          onSendMessage={sendMessage}
-          onConfirmTask={respondToConfirmation}
-          onClose={() => setAiState("closed")}
-          onExpand={handleExpandFromFloating}
-          isExpandDisabled={isLoading}
-          onCollapse={() => setAiState("answering")}
-          onRetry={() => {
-            if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
-          }}
-        />
-      </div>
-    );
-  }
-
   const filledRoomCount = rooms.filter((r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length > 0).length;
   const isTimelineActive = currentRoomId === AGENT_TIMELINE_ROOM_ID;
 
@@ -552,6 +527,32 @@ export default function App() {
       setLoginBusy(false);
     }
   }, [loginBusy, reloginIntip, reloadAgentProfile, showSnackbar]);
+
+  // 플로팅 모드에서 아직 전체 화면으로 펼치지 않았으면 오버레이만 그린다 (모든 훅 선언 이후에 분기)
+  if (isFloatingMode && aiState !== "expanded") {
+    return (
+      <div className="fixed inset-0 h-full w-full select-none overflow-hidden bg-transparent">
+        <FloatingOverlayView
+          aiState={aiState}
+          setAiState={setAiState}
+          messages={currentRoom.messages}
+          currentMessage={lastAssistantMessage}
+          recognizedText={recognizedText || lastUserMessage?.content || ""}
+          setRecognizedText={setRecognizedText}
+          onSendMessage={sendMessage}
+          onStopGeneration={stopGeneration}
+          onConfirmTask={respondToConfirmation}
+          onClose={() => setAiState("closed")}
+          onExpand={handleExpandFromFloating}
+          isExpandDisabled={isLoading}
+          onCollapse={() => setAiState("answering")}
+          onRetry={() => {
+            if (lastUserMessage?.content) sendMessage(lastUserMessage.content);
+          }}
+        />
+      </div>
+    );
+  }
 
   const navProps = {
     rooms,
@@ -741,7 +742,12 @@ export default function App() {
         runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
         jobs={jobs}
         me={me}
-        onAccountDeleted={handleClearHistory}
+        onAccountDeleted={() => {
+          handleClearHistory();
+          if ((window as any).ReactNativeWebView) {
+            (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "LOGOUT" }));
+          }
+        }}
       />
 
       <AgentOnboardingDialog
