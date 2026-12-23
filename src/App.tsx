@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
 import { ArrowDown } from "lucide-react";
-import { useAgentStream } from "./hooks/useAgentStream";
+import { AGENT_TIMELINE_ROOM_ID, useAgentStream } from "./hooks/useAgentStream";
 import { useExtensionSession } from "./hooks/useExtensionSession";
 import { useThemePreference } from "./hooks/useThemePreference";
 import { useWindowClass } from "./hooks/useWindowClass";
@@ -10,6 +10,7 @@ import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { NavigationPanel } from "./components/layout/NavigationPanel";
 import { TopAppBar, type PortalSessionControl } from "./components/layout/TopAppBar";
 import { SettingsDialog } from "./components/layout/SettingsDialog";
+import { AgentOnboardingDialog } from "./components/onboarding/AgentOnboardingDialog";
 import { HomeScreen } from "./components/home/HomeScreen";
 import { MessageBubble } from "./components/chat/MessageBubble";
 import { ChatInput } from "./components/chat/ChatInput";
@@ -22,6 +23,7 @@ const appPortalBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
 });
 const NAV_COLLAPSED_KEY = "inu-agent-nav-collapsed";
+const ONBOARDING_DISMISSED_KEY = "inu-agent-onboarding-dismissed";
 /** 이 거리보다 아래쪽 끝에서 멀어지면 "맨 아래로" 알약을 띄운다 */
 const NEAR_BOTTOM_PX = 240;
 
@@ -65,6 +67,12 @@ export default function App() {
     checkIntipAccount,
     jobs,
     me,
+    agentProfile,
+    agentProfileLoaded,
+    setAgentProfile,
+    unreadProactiveCount,
+    openAgentTimeline,
+    syncServerTimeline,
     submitMessageFeedback,
   } = useAgentStream({
     onHandoffDraft: handlePrefillPrompt,
@@ -78,6 +86,14 @@ export default function App() {
   const [navCollapsed, setNavCollapsed] = useState(readNavCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(ONBOARDING_DISMISSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [nearBottom, setNearBottom] = useState(true);
 
   const chatAreaRef = useRef<HTMLDivElement>(null);
@@ -480,7 +496,37 @@ export default function App() {
     );
   }
 
-  const filledRoomCount = rooms.filter((r) => r.messages.length > 0).length;
+  const filledRoomCount = rooms.filter((r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length > 0).length;
+  const isTimelineActive = currentRoomId === AGENT_TIMELINE_ROOM_ID;
+
+  // INTIP 로그인 완료 && 선톡 미동의 && 미건너뜀 && 일반 화면(플로팅 제외)일 때 1회 온보딩 노출
+  useEffect(() => {
+    if (
+      agentProfileLoaded &&
+      agentProfile &&
+      !agentProfile.proactiveOptIn &&
+      !onboardingDismissed &&
+      !isFloatingMode
+    ) {
+      setOnboardingOpen(true);
+    }
+  }, [agentProfileLoaded, agentProfile, onboardingDismissed, isFloatingMode]);
+
+  const handleDismissOnboarding = useCallback(() => {
+    setOnboardingOpen(false);
+    setOnboardingDismissed(true);
+    try {
+      localStorage.setItem(ONBOARDING_DISMISSED_KEY, "1");
+    } catch {
+      // 저장 실패 무시
+    }
+  }, []);
+
+  const handleOpenTimeline = useCallback(() => {
+    openAgentTimeline();
+    setDrawerOpen(false);
+  }, [openAgentTimeline]);
+
   const navProps = {
     rooms,
     currentRoomId,
@@ -489,6 +535,9 @@ export default function App() {
     onDeleteRoom: handleDeleteRoom,
     onRenameRoom: updateRoomTitle,
     onOpenSettings: openSettings,
+    onOpenTimeline: handleOpenTimeline,
+    isTimelineActive,
+    unreadProactiveCount,
   };
 
   return (
@@ -554,6 +603,8 @@ export default function App() {
                 key={currentRoomId}
                 onSelect={handlePrefillPrompt}
                 accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
+                showProactiveCta={Boolean(agentProfileLoaded && agentProfile && !agentProfile.proactiveOptIn)}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
               />
             </div>
           ) : (
@@ -628,6 +679,26 @@ export default function App() {
         jobs={jobs}
         me={me}
         onAccountDeleted={handleClearHistory}
+      />
+
+      <AgentOnboardingDialog
+        open={onboardingOpen}
+        me={me}
+        initialProfile={agentProfile}
+        onSyncTimeline={syncServerTimeline}
+        onCompleted={(updated) => {
+          setAgentProfile(updated);
+          setOnboardingOpen(false);
+          setOnboardingDismissed(false);
+          try {
+            localStorage.removeItem(ONBOARDING_DISMISSED_KEY);
+          } catch {
+            // 무시
+          }
+          openAgentTimeline();
+          showSnackbar({ message: "맞춤 선톡을 켰어요" });
+        }}
+        onDismiss={handleDismissOnboarding}
       />
     </div>
   );

@@ -18,6 +18,9 @@ interface HomeScreenProps {
   onSelect: (prompt: string) => void;
   /** 앱 웹뷰·PC 확장·iframe 호스트처럼 학생 계정 작업을 실행할 경로가 있는가 */
   accountAvailable: boolean;
+  /** 로그인 상태이지만 맞춤 선톡을 아직 켜지 않은 사용자에게 온보딩 카드 노출 */
+  showProactiveCta?: boolean;
+  onOpenOnboarding?: () => void;
 }
 
 type GuideTab = "all" | CategoryId | "multiturn";
@@ -67,7 +70,12 @@ function useGuideRoute() {
 }
 
 /** 빈 대화일 때 보이는 홈. 간결한 인사와 빠른 질문, 전체 기능 안내로 이어진다. */
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelect, accountAvailable }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+  onSelect,
+  accountAvailable,
+  showProactiveCta = false,
+  onOpenOnboarding,
+}) => {
   const { route, go, back } = useGuideRoute();
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -82,7 +90,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelect, accountAvailab
   return (
     <div ref={rootRef} className="flex w-full flex-1 flex-col">
       {route === null ? (
-        <Welcome onSelect={onSelect} accountAvailable={accountAvailable} onOpenGuide={() => go("1")} />
+        <Welcome
+          onSelect={onSelect}
+          accountAvailable={accountAvailable}
+          onOpenGuide={() => go("1")}
+          showProactiveCta={showProactiveCta}
+          onOpenOnboarding={onOpenOnboarding}
+        />
       ) : capability ? (
         <CapabilityDetail capability={capability} onBack={() => back("1")} onSelect={onSelect} />
       ) : (
@@ -96,7 +110,9 @@ const Welcome: React.FC<{
   onSelect: (p: string) => void;
   accountAvailable: boolean;
   onOpenGuide: () => void;
-}> = ({ onSelect, accountAvailable, onOpenGuide }) => {
+  showProactiveCta?: boolean;
+  onOpenOnboarding?: () => void;
+}> = ({ onSelect, accountAvailable, onOpenGuide, showProactiveCta, onOpenOnboarding }) => {
   const prompts = useMemo(() => suggestedPrompts(new Date(), accountAvailable), [accountAvailable]);
 
   return (
@@ -138,6 +154,24 @@ const Welcome: React.FC<{
         <span>할 수 있는 일 모두 보기</span>
         <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
       </button>
+
+      {showProactiveCta && onOpenOnboarding && (
+        <div className="mt-6 flex w-full flex-col gap-3 rounded-2xl bg-surface-container-low p-4 medium:flex-row medium:items-center medium:justify-between">
+          <div className="min-w-0 flex-1">
+            <p className="text-title-sm text-on-surface">맞춤 선톡 · 아침 브리핑</p>
+            <p className="mt-0.5 text-body-sm text-on-surface-variant">
+              놓치기 쉬운 학과 공지와 오늘 일정을 먼저 받아보세요.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="state-layer h-10 shrink-0 rounded-full bg-primary px-4 text-label-lg text-on-primary transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+          >
+            맞춤 선톡 켜기
+          </button>
+        </div>
+      )}
     </section>
   );
 };

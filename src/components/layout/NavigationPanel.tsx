@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bell,
   EllipsisVertical,
   PanelLeftClose,
   PanelLeftOpen,
@@ -11,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type { ChatRoom } from "../../types/agent";
+import { AGENT_TIMELINE_ROOM_ID } from "../../hooks/useAgentStream";
 import { IconButton } from "../m3/IconButton";
 import { Menu } from "../m3/Menu";
 import { cn } from "../m3/cn";
@@ -33,6 +35,9 @@ interface NavigationPanelProps {
   onDeleteRoom: (id: string) => void;
   onRenameRoom: (id: string, title: string) => void;
   onOpenSettings: () => void;
+  onOpenTimeline?: () => void;
+  isTimelineActive?: boolean;
+  unreadProactiveCount?: number;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -75,6 +80,9 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onDeleteRoom,
   onRenameRoom,
   onOpenSettings,
+  onOpenTimeline,
+  isTimelineActive = false,
+  unreadProactiveCount = 0,
 }) => {
   const panelRef = useRef<HTMLElement>(null);
   const isModal = variant === "modal";
@@ -108,6 +116,28 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
         <IconButton label="대화 목록 펼치기" onClick={onToggleCollapse}>
           <PanelLeftOpen className="h-6 w-6" />
         </IconButton>
+        {onOpenTimeline && (
+          <button
+            type="button"
+            onClick={onOpenTimeline}
+            aria-label="에이전트 타임라인"
+            title="에이전트 타임라인"
+            className={cn(
+              "state-layer relative flex h-12 w-12 items-center justify-center rounded-shape-lg transition-colors",
+              isTimelineActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface-variant",
+            )}
+          >
+            <Bell className="h-5 w-5" />
+            {unreadProactiveCount > 0 && (
+              <span
+                aria-hidden
+                className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary"
+              />
+            )}
+          </button>
+        )}
         <button
           type="button"
           onClick={onNewChat}
@@ -166,6 +196,9 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           onDeleteRoom={onDeleteRoom}
           onRenameRoom={onRenameRoom}
           onOpenSettings={onOpenSettings}
+          onOpenTimeline={onOpenTimeline}
+          isTimelineActive={isTimelineActive}
+          unreadProactiveCount={unreadProactiveCount}
         />
       </nav>
     </>
@@ -185,10 +218,16 @@ const PanelContents: React.FC<
   onDeleteRoom,
   onRenameRoom,
   onOpenSettings,
+  onOpenTimeline,
+  isTimelineActive = false,
+  unreadProactiveCount = 0,
 }) => {
   const [query, setQuery] = useState("");
-  // 메시지가 없는 방은 "새 대화" 자리라 목록에 올리지 않는다
-  const filled = useMemo(() => rooms.filter((r) => r.messages.length > 0), [rooms]);
+  // 에이전트 타임라인 방은 상단 고정 영역으로 분리하고, 아래에는 일반 대화만 표시한다
+  const filled = useMemo(
+    () => rooms.filter((r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length > 0),
+    [rooms],
+  );
   const matched = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? filled.filter((r) => (r.title || "").toLowerCase().includes(q)) : filled;
@@ -214,7 +253,27 @@ const PanelContents: React.FC<
         )}
       </div>
 
-      <div className="px-3 pb-2">
+      <div className="px-3 pb-2 space-y-1.5">
+        {onOpenTimeline && (
+          <button
+            type="button"
+            onClick={onOpenTimeline}
+            className={cn(
+              "state-layer flex h-12 w-full items-center gap-3 rounded-shape-lg px-4 text-label-lg transition-colors",
+              isTimelineActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface hover:bg-surface-container-high/60",
+            )}
+          >
+            <Bell className="h-5 w-5 shrink-0" />
+            <span className="flex-1 text-left truncate">에이전트 타임라인</span>
+            {unreadProactiveCount > 0 && (
+              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium text-on-primary tabular-nums">
+                {unreadProactiveCount > 99 ? "99+" : unreadProactiveCount}
+              </span>
+            )}
+          </button>
+        )}
         <button
           type="button"
           data-autofocus
