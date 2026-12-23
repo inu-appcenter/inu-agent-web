@@ -98,10 +98,14 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     setErrorMessage(null);
     setStepStatuses(getConnectionSteps().map(() => "idle"));
 
-    // 1단계: 학과·학번 맞춤 공지 확인
+    // 1단계: 관심 분야·브리핑 설정 값 검증
     setStatusAt(0, "connecting");
-    await wait(320);
-    if (!mountedRef.current) return;
+    if (!/^\d{2}:\d{2}$/.test(briefingTime)) {
+      setStatusAt(0, "error");
+      setPhase("error");
+      setErrorMessage("브리핑 시각을 올바르게 선택해 주세요.");
+      return;
+    }
     setStatusAt(0, "done");
 
     // 2단계: 실제 프로필 Opt-in 및 브리핑 시각 저장
@@ -124,8 +128,13 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     if (!mountedRef.current) return;
     setStatusAt(1, "done");
 
-    // 3단계: 실제 서버 영속 스레드 동기화
+    // 3단계: 온보딩 완료 직후 아침 브리핑 미리보기 생성 (실패해도 동기화는 진행)
     setStatusAt(2, "connecting");
+    try {
+      await me.triggerOnboardingPreview();
+    } catch {
+      // 미리보기 생성 실패는 치명적이지 않으므로 계속 진행
+    }
     const synced = await onSyncTimeline();
     if (!synced) {
       if (!mountedRef.current) return;
@@ -137,9 +146,9 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
     if (!mountedRef.current) return;
     setStatusAt(2, "done");
 
-    // 4단계: INTIP 알림 채널 활성화 확인
+    // 4단계: 알림 채널 준비 완료 확인
     setStatusAt(3, "connecting");
-    await wait(320);
+    await wait(160);
     if (!mountedRef.current) return;
     setStatusAt(3, "done");
     setPhase("done");

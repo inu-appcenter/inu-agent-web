@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
-import type { AgentMemoryItem, AgentUserProfile, MeApi } from "../../utils/meApi";
+import { Pencil, Trash2, X } from "lucide-react";
+import type { AgentMemoryItem, AgentUserProfile, AutonomyLevel, MeApi } from "../../utils/meApi";
 import { MeApiError } from "../../utils/meApi";
 import { isStandaloneAppMode } from "../../utils/agentAuth";
+import { Dialog } from "../m3/Dialog";
 import { cn } from "../m3/cn";
 import { useSnackbar } from "../m3/Snackbar";
 
@@ -29,6 +30,10 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
   const [profile, setProfile] = useState<AgentUserProfile | null>(null);
   const [memories, setMemories] = useState<AgentMemoryItem[]>([]);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [newMemoryText, setNewMemoryText] = useState("");
+  const [editingMemoryId, setEditingMemoryId] = useState<number | null>(null);
+  const [editingMemoryText, setEditingMemoryText] = useState("");
 
   const load = useCallback(async () => {
     if (!api) return;
@@ -100,10 +105,43 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
     }
   };
 
+  const handleAddMemory = async () => {
+    const trimmed = newMemoryText.trim();
+    if (!api || !trimmed) return;
+    try {
+      const created = await api.createMemory(trimmed);
+      setMemories((prev) => [created, ...prev]);
+      setNewMemoryText("");
+      snackbar({ message: "기억을 저장했어요." });
+    } catch {
+      snackbar({ message: "기억을 저장하지 못했어요." });
+    }
+  };
+
+  const handleSaveMemoryEdit = async (id: number) => {
+    const trimmed = editingMemoryText.trim();
+    if (!api || !trimmed) return;
+    try {
+      const updated = await api.updateMemory(id, trimmed);
+      setMemories((prev) => prev.map((m) => (m.id === id ? updated : m)));
+      setEditingMemoryId(null);
+      setEditingMemoryText("");
+      snackbar({ message: "기억을 수정했어요." });
+    } catch {
+      snackbar({ message: "기억을 수정하지 못했어요." });
+    }
+  };
+
+  const handleRemoveMutedTopic = (topic: string) => {
+    if (!profile) return;
+    void updateProfile({ mutedTopics: (profile.mutedTopics || []).filter((t) => t !== topic) });
+  };
+
   const handleDeleteAccount = async () => {
     if (!api) return;
     try {
       await api.deleteAccount();
+      setConfirmDeleteAccount(false);
       setProfile(null);
       setMemories([]);
       setUnauth(true);
@@ -214,6 +252,84 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
         </div>
       </div>
 
+      <div className="space-y-3 rounded-2xl bg-surface-container-low p-4">
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="quiet-start" className="text-body-md text-on-surface">
+            방해 금지 시작
+          </label>
+          <input
+            id="quiet-start"
+            type="time"
+            value={profile.quietStart}
+            onChange={(e) => void updateProfile({ quietStart: e.target.value })}
+            className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="quiet-end" className="text-body-md text-on-surface">
+            방해 금지 종료
+          </label>
+          <input
+            id="quiet-end"
+            type="time"
+            value={profile.quietEnd}
+            onChange={(e) => void updateProfile({ quietEnd: e.target.value })}
+            className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="max-daily-proactive" className="text-body-md text-on-surface">
+            하루 선톡 상한
+          </label>
+          <select
+            id="max-daily-proactive"
+            value={profile.maxDailyProactive}
+            onChange={(e) => void updateProfile({ maxDailyProactive: Number(e.target.value) })}
+            className="h-9 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface tabular-nums"
+          >
+            {[0, 1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}회
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor="autonomy-level" className="text-body-md text-on-surface">
+            실행 확인 방식
+          </label>
+          <select
+            id="autonomy-level"
+            value={profile.autonomyLevel || "confirm_all"}
+            onChange={(e) => void updateProfile({ autonomyLevel: e.target.value as AutonomyLevel })}
+            className="h-9 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface"
+          >
+            <option value="confirm_all">변경 전 항상 물어보기</option>
+            <option value="auto_safe">조회 자동, 변경 전 확인</option>
+          </select>
+        </div>
+      </div>
+
+      {profile.mutedTopics && profile.mutedTopics.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-title-sm text-on-surface">줄여둔 주제</h4>
+          <div className="flex flex-wrap gap-2">
+            {profile.mutedTopics.map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => handleRemoveMutedTopic(topic)}
+                className="state-layer inline-flex h-8 items-center gap-1 rounded-full border border-outline-variant px-3 text-label-md text-on-surface-variant"
+                aria-label={`${topic} 차단 해제`}
+              >
+                <span>{topic}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h4 className="text-title-sm text-on-surface">기억 중인 내용</h4>
@@ -245,13 +361,69 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             </div>
           )}
         </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newMemoryText}
+            onChange={(e) => setNewMemoryText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) void handleAddMemory();
+            }}
+            placeholder="예: 국가장학금 마감 챙겨야 함"
+            maxLength={200}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-outline-variant bg-transparent px-3 text-body-md text-on-surface outline-none focus:border-primary"
+          />
+          <button
+            type="button"
+            disabled={!newMemoryText.trim()}
+            onClick={() => void handleAddMemory()}
+            className="state-layer h-10 shrink-0 rounded-full bg-primary px-4 text-label-lg text-on-primary disabled:opacity-50"
+          >
+            추가
+          </button>
+        </div>
         {memories.length === 0 ? (
           <p className="text-body-sm text-on-surface-variant">저장된 기억이 없어요.</p>
         ) : (
           <ul className="divide-y divide-outline-variant rounded-2xl border border-outline-variant">
             {memories.map((mem) => (
-              <li key={mem.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1 break-words text-body-md text-on-surface">{mem.factText}</span>
+              <li key={mem.id} className="flex items-center justify-between gap-2 px-4 py-3">
+                {editingMemoryId === mem.id ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <input
+                      type="text"
+                      value={editingMemoryText}
+                      onChange={(e) => setEditingMemoryText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) void handleSaveMemoryEdit(mem.id);
+                        if (e.key === "Escape") setEditingMemoryId(null);
+                      }}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-primary bg-transparent px-2.5 text-body-md text-on-surface outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveMemoryEdit(mem.id)}
+                      className="state-layer h-8 shrink-0 rounded-full bg-primary px-3 text-label-md text-on-primary"
+                    >
+                      저장
+                    </button>
+                  </div>
+                ) : (
+                  <span className="min-w-0 flex-1 break-words text-body-md text-on-surface">{mem.factText}</span>
+                )}
+                {editingMemoryId !== mem.id && (
+                  <button
+                    type="button"
+                    aria-label="기억 수정"
+                    onClick={() => {
+                      setEditingMemoryId(mem.id);
+                      setEditingMemoryText(mem.factText);
+                    }}
+                    className="state-layer flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="기억 삭제"
@@ -273,12 +445,43 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
         </p>
         <button
           type="button"
-          onClick={() => void handleDeleteAccount()}
+          onClick={() => setConfirmDeleteAccount(true)}
           className="state-layer h-10 rounded-full border border-error px-4 text-label-lg text-error"
         >
           에이전트 데이터 모두 삭제
         </button>
       </div>
+
+      <Dialog
+        open={confirmDeleteAccount}
+        onClose={() => setConfirmDeleteAccount(false)}
+        labelledBy="confirm-delete-account-title"
+      >
+        <div className="p-6">
+          <h3 id="confirm-delete-account-title" className="text-headline-sm text-on-surface">
+            에이전트 데이터를 모두 삭제할까요?
+          </h3>
+          <p className="mt-2 text-body-md text-on-surface-variant">
+            대화 기록, 개인화 설정, 기억, 예약 작업이 모두 지워지며 되돌릴 수 없어요.
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteAccount(false)}
+              className="state-layer h-10 rounded-full px-4 text-label-lg text-on-surface-variant"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteAccount()}
+              className="state-layer h-10 rounded-full bg-error px-5 text-label-lg text-on-error"
+            >
+              삭제하기
+            </button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 };

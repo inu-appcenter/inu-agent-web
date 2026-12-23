@@ -185,6 +185,9 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
                       lastUserQuery={lastUserQuery}
                       onRetry={(q) => handleRetryAction(q, lastUserQuery)}
                       onChipClick={onSendMessage}
+                      onAction={(url) => {
+                        if (url) window.open(url, "_blank", "noopener,noreferrer");
+                      }}
                       onConfirmAction={handleConfirmPayloadAction}
                       isTaskActive={idx === messages.length - 1 && !msg.isStreaming}
                       onConfirmTask={onConfirmTask}

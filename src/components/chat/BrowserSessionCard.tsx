@@ -17,12 +17,12 @@ import { Badge, CardActions, CardBody, CardHeader, ResultCard } from "../cards/C
  * - 직접 할게요 / 에이전트에게 돌려주기: 넘겨받았다가 돌려주면 에이전트가 바뀐 화면에서 이어 간다.
  * 단말기가 화면 보기를 지원하지 않으면(웹만, 구버전) 원본 페이지 링크만 둔다.
  */
-export const BrowserSessionCard: React.FC<{ session: BrowserSessionInfo; active: boolean }> = ({ session, active }) => {
+export const BrowserSessionCard: React.FC<{ session: BrowserSessionInfo; active: boolean }> = ({ session, active: _active }) => {
   const { supported, state } = useAgentViewer(session.taskId);
   const url = state?.url || session.lastUrl;
   const site = siteNameFromUrl(url);
   const userInControl = state?.controller === "user";
-  const closed = Boolean(state?.closed) || !active;
+  const closed = Boolean(state?.closed);
   const step = userInControl
     ? "직접 조작하고 있어요. 다 하면 에이전트에게 돌려주세요."
     : state?.step || session.lastStep;
