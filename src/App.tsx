@@ -11,6 +11,7 @@ import { NavigationPanel } from "./components/layout/NavigationPanel";
 import { TopAppBar, type PortalSessionControl } from "./components/layout/TopAppBar";
 import { SettingsDialog } from "./components/layout/SettingsDialog";
 import { AgentOnboardingDialog } from "./components/onboarding/AgentOnboardingDialog";
+import { AgentEmptyState } from "./components/agent/AgentEmptyState";
 import { HomeScreen } from "./components/home/HomeScreen";
 import { MessageBubble } from "./components/chat/MessageBubble";
 import { ChatInput } from "./components/chat/ChatInput";
@@ -70,6 +71,7 @@ export default function App() {
     agentProfile,
     agentProfileLoaded,
     setAgentProfile,
+    reloadAgentProfile,
     unreadProactiveCount,
     openAgentTimeline,
     syncServerTimeline,
@@ -87,6 +89,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
     try {
       return localStorage.getItem(ONBOARDING_DISMISSED_KEY) === "1";
@@ -525,7 +528,28 @@ export default function App() {
   const handleOpenTimeline = useCallback(() => {
     openAgentTimeline();
     setDrawerOpen(false);
-  }, [openAgentTimeline]);
+    if (agentProfile && !agentProfile.proactiveOptIn) {
+      setOnboardingOpen(true);
+    }
+  }, [openAgentTimeline, agentProfile]);
+
+  const handleAgentLogin = useCallback(async () => {
+    if (loginBusy) return;
+    setLoginBusy(true);
+    try {
+      const result = await reloginIntip();
+      if (result === "done") {
+        const prof = await reloadAgentProfile();
+        if (prof && !prof.proactiveOptIn) {
+          setOnboardingOpen(true);
+        }
+      } else if (result === "unsupported") {
+        showSnackbar({ message: "앱이나 설정에서 로그인해 주세요" });
+      }
+    } finally {
+      setLoginBusy(false);
+    }
+  }, [loginBusy, reloginIntip, reloadAgentProfile, showSnackbar]);
 
   const navProps = {
     rooms,
@@ -555,7 +579,7 @@ export default function App() {
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopAppBar
           windowClass={windowClass}
-          title={hasMessages ? currentRoom.title || "새 대화" : null}
+          title={isTimelineActive ? "에이전트" : hasMessages ? currentRoom.title || "새 대화" : null}
           onOpenNav={() => setDrawerOpen(true)}
           onNewChat={handleNewChat}
           onOpenSettings={openSettings}
@@ -599,13 +623,25 @@ export default function App() {
           {!hasMessages ? (
             // shrink-0: 화면을 채우되 내용이 길면 함께 늘어나야 스크롤 영역의 아래 여백(입력창 높이)이 적용된다
             <div className="flex w-full max-w-reading flex-1 shrink-0 flex-col items-center">
-              <HomeScreen
-                key={currentRoomId}
-                onSelect={handlePrefillPrompt}
-                accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
-                showProactiveCta={Boolean(agentProfileLoaded && agentProfile && !agentProfile.proactiveOptIn)}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
-              />
+              {isTimelineActive ? (
+                <AgentEmptyState
+                  agentProfile={agentProfile}
+                  agentProfileLoaded={agentProfileLoaded}
+                  onOpenOnboarding={() => setOnboardingOpen(true)}
+                  onLogin={handleAgentLogin}
+                  onOpenSettings={openSettings}
+                  onSelectPrompt={handlePrefillPrompt}
+                  isLoginBusy={loginBusy}
+                />
+              ) : (
+                <HomeScreen
+                  key={currentRoomId}
+                  onSelect={handlePrefillPrompt}
+                  accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
+                  showProactiveCta={Boolean(agentProfileLoaded && agentProfile && !agentProfile.proactiveOptIn)}
+                  onOpenOnboarding={() => setOnboardingOpen(true)}
+                />
+              )}
             </div>
           ) : (
             <div className="flex w-full max-w-reading flex-col items-center">

@@ -645,9 +645,36 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 프로필·타임라인 동기화
   const serverSyncedRef = useRef<boolean>(false);
+  const reloadAgentProfile = useCallback(async (): Promise<AgentUserProfile | null> => {
+    serverSyncedRef.current = false;
+    const extToken = resolveAuthToken();
+    if (!extToken && !getAgentToken()) {
+      return null;
+    }
+    if (!getAgentToken() && extToken) {
+      const exchanged = await exchangeAgentToken(
+        CORE_URL,
+        extToken,
+        clientTenant === "UNIDORM" ? "UNIDORM" : "INTIP",
+      );
+      if (!exchanged) return null;
+    }
+    serverSyncedRef.current = true;
+    try {
+      const [prof] = await Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]);
+      if (prof) setAgentProfile(prof);
+      setAgentProfileLoaded(true);
+      return prof;
+    } catch {
+      serverSyncedRef.current = false;
+      return null;
+    }
+  }, [clientTenant, me, resolveAuthToken, syncServerTimeline]);
+
   useEffect(() => {
+    if (serverSyncedRef.current) return;
     let cancelled = false;
-    const syncServerMessages = async () => {
+    const run = async () => {
       const extToken = resolveAuthToken();
       if (!extToken && !getAgentToken()) {
         return;
@@ -672,7 +699,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         serverSyncedRef.current = false;
       }
     };
-    void syncServerMessages();
+    void run();
     return () => {
       cancelled = true;
     };
@@ -2287,6 +2314,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     agentProfile,
     agentProfileLoaded,
     setAgentProfile,
+    reloadAgentProfile,
     unreadProactiveCount,
     openAgentTimeline,
     syncServerTimeline,
