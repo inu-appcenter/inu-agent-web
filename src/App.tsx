@@ -514,6 +514,121 @@ export default function App() {
     }
   }, []);
 
+  const isInActiveSession = !isFloatingMode && !searchOpen && !loopsOpen && (isTimelineActive || hasMessages);
+  const handleReturnHome = useCallback(() => {
+    setSearchOpen(false);
+    setLoopsOpen(false);
+    createNewRoom();
+  }, [createNewRoom]);
+
+  // 온보딩 모달 및 활성 세션(에이전트/메시지가 있는 대화방)도 history 한 칸으로 관리해
+  // 브라우저·안드로이드 뒤로가기 시 메인 랜딩 페이지로 복귀시킨다.
+  useHistoryLayer(onboardingOpen, handleDismissOnboarding, "onboarding");
+  useHistoryLayer(isInActiveSession, handleReturnHome, "session");
+
+  // 안드로이드 하드웨어 뒤로가기(HARDWARE_BACK) 우선순위 처리
+  const backStateRef = useRef({
+    settingsOpen,
+    onboardingOpen,
+    drawerOpen: isModalNav && drawerOpen,
+    loopsOpen,
+    searchOpen,
+    isTimelineActive,
+    hasMessages,
+    closeSettings,
+    handleDismissOnboarding,
+    closeDrawer,
+    closeLoops,
+    closeSearch,
+    handleReturnHome,
+  });
+  backStateRef.current = {
+    settingsOpen,
+    onboardingOpen,
+    drawerOpen: isModalNav && drawerOpen,
+    loopsOpen,
+    searchOpen,
+    isTimelineActive,
+    hasMessages,
+    closeSettings,
+    handleDismissOnboarding,
+    closeDrawer,
+    closeLoops,
+    closeSearch,
+    handleReturnHome,
+  };
+
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (!data || typeof data !== "object" || data.type !== "HARDWARE_BACK") return;
+
+      const reply = (handled: boolean) => {
+        (window as unknown as { ReactNativeWebView?: { postMessage: (m: string) => void } }).ReactNativeWebView?.postMessage(
+          JSON.stringify({ type: "HARDWARE_BACK_RESULT", handled }),
+        );
+      };
+
+      const st = backStateRef.current;
+
+      // 1) 중첩 확인 다이얼로그 (설정 내 삭제 확인 등)
+      const openDialogs = Array.from(document.querySelectorAll("dialog[open]"));
+      if (openDialogs.length > 1) {
+        openDialogs[openDialogs.length - 1].dispatchEvent(new Event("cancel", { cancelable: true }));
+        reply(true);
+        return;
+      }
+      // 2) 설정 창
+      if (st.settingsOpen) {
+        st.closeSettings();
+        reply(true);
+        return;
+      }
+      // 3) 온보딩 다이얼로그
+      if (st.onboardingOpen) {
+        st.handleDismissOnboarding();
+        reply(true);
+        return;
+      }
+      // 4) 모바일 사이드바 드로어
+      if (st.drawerOpen) {
+        st.closeDrawer();
+        reply(true);
+        return;
+      }
+      // 5) 마감·할 일 화면
+      if (st.loopsOpen) {
+        st.closeLoops();
+        reply(true);
+        return;
+      }
+      // 6) 통합 검색 화면
+      if (st.searchOpen) {
+        st.closeSearch();
+        reply(true);
+        return;
+      }
+      // 7) 홈 기능 안내(?guide= 상세 -> 목록 -> 홈)
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.has("guide")) {
+        window.history.back();
+        reply(true);
+        return;
+      }
+      // 8) 에이전트 타임라인 또는 메시지가 있는 대화 세션 -> 메인 랜딩 복귀
+      if (st.isTimelineActive || st.hasMessages) {
+        st.handleReturnHome();
+        reply(true);
+        return;
+      }
+      // 9) 메인 랜딩 루트 -> 앱이 종료 확인 토스트/종료 처리
+      reply(false);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
   const handleOpenTimeline = useCallback(() => {
     setSearchOpen(false);
     setLoopsOpen(false);

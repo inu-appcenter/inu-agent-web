@@ -898,14 +898,16 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const createNewRoom = useCallback(() => {
     setRooms((prev) => {
       const activeId = currentRoomIdRef.current;
-      // 1. 현재 방이 이미 빈 대화방이라면 현재 방 유지
+      // 1. 현재 방이 이미 일반 빈 대화방이라면 현재 방 유지
       const current = prev.find((r) => r.id === activeId);
-      if (current && current.messages.length === 0) {
+      if (current && current.id !== AGENT_TIMELINE_ROOM_ID && current.messages.length === 0) {
         return prev;
       }
 
-      // 2. 다른 방 중 빈 대화방이 있다면 그 방으로 전환
-      const existingEmptyRoom = prev.find((r) => r.messages.length === 0);
+      // 2. 다른 일반 방 중 빈 대화방이 있다면 그 방으로 전환 (에이전트 타임라인 방 제외)
+      const existingEmptyRoom = prev.find(
+        (r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length === 0,
+      );
       if (existingEmptyRoom) {
         setCurrentRoomId(existingEmptyRoom.id);
         currentRoomIdRef.current = existingEmptyRoom.id;
