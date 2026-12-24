@@ -479,18 +479,22 @@ export default function App() {
   const filledRoomCount = rooms.filter((r) => r.id !== AGENT_TIMELINE_ROOM_ID && r.messages.length > 0).length;
   const isTimelineActive = currentRoomId === AGENT_TIMELINE_ROOM_ID;
 
-  // INTIP 로그인 완료 && 선톡 미동의 && 미건너뜀 && 일반 화면(플로팅 제외)일 때 1회 온보딩 노출
+  // INTIP 로그인 완료 && 선톡 미동의 && 일반 화면(플로팅 제외)일 때 모달 대신 에이전트 화면으로 1회 이동
+  const didAutoNavigateRef = useRef(false);
   useEffect(() => {
     if (
-      agentProfileLoaded &&
-      agentProfile &&
-      !agentProfile.proactiveOptIn &&
-      !onboardingDismissed &&
-      !isFloatingMode
+      didAutoNavigateRef.current ||
+      !agentProfileLoaded ||
+      !agentProfile ||
+      agentProfile.proactiveOptIn ||
+      onboardingDismissed ||
+      isFloatingMode
     ) {
-      setOnboardingOpen(true);
+      return;
     }
-  }, [agentProfileLoaded, agentProfile, onboardingDismissed, isFloatingMode]);
+    didAutoNavigateRef.current = true;
+    openAgentTimeline();
+  }, [agentProfileLoaded, agentProfile, onboardingDismissed, isFloatingMode, openAgentTimeline]);
 
   const handleDismissOnboarding = useCallback(() => {
     setOnboardingOpen(false);
@@ -505,10 +509,7 @@ export default function App() {
   const handleOpenTimeline = useCallback(() => {
     openAgentTimeline();
     setDrawerOpen(false);
-    if (agentProfile && !agentProfile.proactiveOptIn) {
-      setOnboardingOpen(true);
-    }
-  }, [openAgentTimeline, agentProfile]);
+  }, [openAgentTimeline]);
 
   const handleAgentLogin = useCallback(async () => {
     if (loginBusy) return;
@@ -635,6 +636,19 @@ export default function App() {
                   onOpenSettings={openSettings}
                   onSelectPrompt={handlePrefillPrompt}
                   isLoginBusy={loginBusy}
+                  me={me}
+                  onSyncTimeline={syncServerTimeline}
+                  onCompleted={(updated) => {
+                    setAgentProfile(updated);
+                    setOnboardingDismissed(false);
+                    try {
+                      localStorage.removeItem(ONBOARDING_DISMISSED_KEY);
+                    } catch {
+                      // 무시
+                    }
+                    void syncServerTimeline();
+                    showSnackbar({ message: "캠퍼스 비서 준비를 마쳤어요" });
+                  }}
                 />
               ) : (
                 <HomeScreen
@@ -643,6 +657,9 @@ export default function App() {
                   accountAvailable={isMobileAppEnvironment() || isFloatingMode || extensionSession.extensionInstalled}
                   showProactiveCta={Boolean(agentProfileLoaded && agentProfile && !agentProfile.proactiveOptIn)}
                   onOpenOnboarding={() => setOnboardingOpen(true)}
+                  onOpenAgent={handleOpenTimeline}
+                  agentProfile={agentProfile}
+                  unreadProactiveCount={unreadProactiveCount}
                 />
               )}
             </div>

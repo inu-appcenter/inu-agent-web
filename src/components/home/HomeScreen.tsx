@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
 import { IconButton } from "../m3/IconButton";
 import { cn } from "../m3/cn";
+import type { AgentUserProfile } from "../../utils/meApi";
 import {
   CAPABILITIES,
   CATEGORIES,
@@ -21,6 +22,10 @@ interface HomeScreenProps {
   /** 로그인 상태이지만 맞춤 선톡을 아직 켜지 않은 사용자에게 온보딩 카드 노출 */
   showProactiveCta?: boolean;
   onOpenOnboarding?: () => void;
+  /** 메인 랜딩 에이전트 진입 카드 */
+  onOpenAgent?: () => void;
+  agentProfile?: AgentUserProfile | null;
+  unreadProactiveCount?: number;
 }
 
 type GuideTab = "all" | CategoryId | "multiturn";
@@ -75,6 +80,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   accountAvailable,
   showProactiveCta = false,
   onOpenOnboarding,
+  onOpenAgent,
+  agentProfile = null,
+  unreadProactiveCount = 0,
 }) => {
   const { route, go, back } = useGuideRoute();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -96,6 +104,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onOpenGuide={() => go("1")}
           showProactiveCta={showProactiveCta}
           onOpenOnboarding={onOpenOnboarding}
+          onOpenAgent={onOpenAgent}
+          agentProfile={agentProfile}
+          unreadProactiveCount={unreadProactiveCount}
         />
       ) : capability ? (
         <CapabilityDetail capability={capability} onBack={() => back("1")} onSelect={onSelect} />
@@ -112,8 +123,22 @@ const Welcome: React.FC<{
   onOpenGuide: () => void;
   showProactiveCta?: boolean;
   onOpenOnboarding?: () => void;
-}> = ({ onSelect, accountAvailable, onOpenGuide, showProactiveCta, onOpenOnboarding }) => {
+  onOpenAgent?: () => void;
+  agentProfile?: AgentUserProfile | null;
+  unreadProactiveCount?: number;
+}> = ({
+  onSelect,
+  accountAvailable,
+  onOpenGuide,
+  showProactiveCta,
+  onOpenOnboarding,
+  onOpenAgent,
+  agentProfile,
+  unreadProactiveCount = 0,
+}) => {
   const prompts = useMemo(() => suggestedPrompts(new Date(), accountAvailable), [accountAvailable]);
+  const isAgentActive = Boolean(agentProfile?.proactiveOptIn);
+  const briefingTime = agentProfile?.briefingTime || "08:00";
 
   return (
     <section
@@ -131,7 +156,37 @@ const Welcome: React.FC<{
         <span className="block text-on-surface-variant">캠퍼스에서 뭐가 궁금하세요?</span>
       </h2>
 
-      <ul aria-label="추천 질문" className="mt-6 flex flex-wrap gap-2">
+      {onOpenAgent ? (
+        <button
+          type="button"
+          onClick={onOpenAgent}
+          className="state-layer mt-6 flex w-full items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-surface-container-low px-4 py-3.5 text-left transition-[transform,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:transition-none"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-title-sm text-on-surface">에이전트</span>
+              {isAgentActive && unreadProactiveCount > 0 && (
+                <span className="rounded-full bg-primary px-2 py-0.5 text-label-sm font-medium tabular-nums text-on-primary">
+                  {unreadProactiveCount}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 truncate text-body-sm text-on-surface-variant">
+              {isAgentActive
+                ? agentProfile?.briefingEnabled
+                  ? `매일 ${briefingTime} 브리핑`
+                  : "새 공지와 일정을 살피고 있어요"
+                : "학과 공지와 일정을 먼저 챙겨드려요"}
+            </p>
+          </div>
+          <span className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-primary px-3.5 text-label-md text-on-primary">
+            <span>{isAgentActive ? "열기" : "시작하기"}</span>
+            <ChevronRight className="h-4 w-4" aria-hidden />
+          </span>
+        </button>
+      ) : null}
+
+      <ul aria-label="추천 질문" className="mt-5 flex flex-wrap gap-2">
         {prompts.map(({ label, prompt }) => (
           <li key={label}>
             <button
@@ -155,7 +210,7 @@ const Welcome: React.FC<{
         <ChevronRight className="h-[18px] w-[18px]" aria-hidden />
       </button>
 
-      {showProactiveCta && onOpenOnboarding && (
+      {!onOpenAgent && showProactiveCta && onOpenOnboarding && (
         <div className="mt-6 flex w-full flex-col gap-3 rounded-2xl bg-surface-container-low p-4 medium:flex-row medium:items-center medium:justify-between">
           <div className="min-w-0 flex-1">
             <p className="text-title-sm text-on-surface">맞춤 선톡 · 아침 브리핑</p>

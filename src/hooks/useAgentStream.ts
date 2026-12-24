@@ -780,6 +780,20 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         ev.origin === window.location.origin
       ) {
         setDirectAgentToken(data.accessToken, typeof data.expiresIn === "number" ? data.expiresIn : 1800);
+        if (typeof data.portalLinked === "boolean" || typeof data.studentId === "string") {
+          const prev = clientContextRef.current || {};
+          const nextCtx = {
+            ...prev,
+            isApp: true,
+            portal: {
+              ...(prev.portal || {}),
+              linked: Boolean(data.portalLinked),
+              studentId: typeof data.studentId === "string" ? data.studentId : (prev.portal?.studentId || ""),
+            },
+          };
+          clientContextRef.current = nextCtx;
+          setClientContext(nextCtx);
+        }
         serverSyncedRef.current = true;
         void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
           if (prof) setAgentProfile(prof);
@@ -1458,6 +1472,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         let dispatchedChainedAction = false;
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
+        const roomScope = targetRoomId === AGENT_TIMELINE_ROOM_ID ? "TIMELINE" : "CHAT_ROOM";
+        const scopedClientContext = {
+          ...(clientContextRef.current || {}),
+          roomScope,
+        };
         try {
           const callbackUrl = resumeTaskId
             ? `${CORE_URL}/api/v1/agent/resume`
@@ -1472,7 +1491,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                 error_code: actionResult.error_code,
                 error_message: actionResult.error_message,
                 client: clientTenant,
-                clientContext: clientContextRef.current || undefined,
+                clientContext: scopedClientContext,
               }
             : {
                 action_id: actionResult.action_id,
@@ -1483,7 +1502,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                 error_message: actionResult.error_message,
                 original_message: resolvedOriginalMessage,
                 client: clientTenant,
-                client_context: clientContextRef.current || undefined,
+                client_context: scopedClientContext,
               };
           const callbackResponse = await fetch(callbackUrl, {
             method: "POST",
@@ -1943,6 +1962,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       );
       const resolvedClientContext = {
         ...(clientContextRef.current || {}),
+        roomScope: currentRoomId === AGENT_TIMELINE_ROOM_ID ? "TIMELINE" : "CHAT_ROOM",
         isApp: Boolean(clientContextRef.current?.isApp ?? isMobileAppEnvironment()),
         hasExtension: isExtensionAgentEnvironment(),
         capabilities: mergedCapabilities,
