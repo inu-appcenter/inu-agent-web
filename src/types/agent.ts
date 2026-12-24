@@ -105,7 +105,7 @@ export interface AgentToolStatus {
   id: string;
   category: string;
   title: string;
-  state: "running" | "completed";
+  state: "running" | "completed" | "cancelled";
 }
 
 export interface TimelineItem {
@@ -113,7 +113,7 @@ export interface TimelineItem {
   type: "thinking" | "tool";
   text: string;
   category?: string;
-  state?: "running" | "completed";
+  state?: "running" | "completed" | "cancelled";
   timestamp: number;
 }
 
@@ -166,6 +166,8 @@ export interface ChatMessage {
   cards?: GenerativeCard[];
   actionInstruction?: ClientActionInstruction;
   isStreaming?: boolean;
+  /** 사용자가 응답/조회를 직접 중단한 메시지인지 */
+  stopped?: boolean;
   suggestedActions?: string[];
   timestamp: string;
   thinking?: string;
