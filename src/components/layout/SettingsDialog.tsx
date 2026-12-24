@@ -14,6 +14,7 @@ import {
 } from "../../utils/integrations";
 import type { AgentJob, JobsApi } from "../../utils/jobs";
 import type { AgentUserProfile, MeApi } from "../../utils/meApi";
+import { isStandaloneAppMode } from "../../utils/agentAuth";
 import { JobsSection } from "./JobsSection";
 import { PersonalizationSection } from "./PersonalizationSection";
 
@@ -46,6 +47,8 @@ interface SettingsDialogProps {
   onProfileChange?: (profile: AgentUserProfile | null) => void;
   /** 에이전트 계정 전체 삭제 후 로컬 상태 정리 콜백 */
   onAccountDeleted?: () => void;
+  /** 단독 앱 모드에서 '연결 끊기(로그아웃)' 확정 시 호출 */
+  onStandaloneLogout?: () => void;
 }
 
 type SettingsTab = "general" | "integrations" | "jobs" | "personalization";
@@ -69,7 +72,7 @@ function expiryLabel(expiresAt: number | null): string {
   return `약 ${Math.max(1, Math.ceil(diff / 60_000))}분 뒤 자동으로 풀려요`;
 }
 
-type Confirm = null | "clear" | "unlink-clear";
+type Confirm = null | "clear" | "unlink-clear" | "standalone-logout";
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   open,
@@ -87,7 +90,9 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   me,
   onProfileChange,
   onAccountDeleted,
+  onStandaloneLogout,
 }) => {
+  const standaloneMode = isStandaloneAppMode();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [deleting, setDeleting] = useState<AgentJob | null>(null);
   const [jobsReload, setJobsReload] = useState(0);
@@ -187,31 +192,43 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
               aria-labelledby="settings-tab-integrations"
               className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 medium:px-6"
             >
-              <Section title="인팁 계정">
-                <IntipAccountSection open={open} check={checkIntipAccount} onRelogin={onIntipRelogin} />
-              </Section>
-
-              <Section title="학교 포털">
-                {resolvedPortal ? (
-                  <PortalSection
+              {standaloneMode && resolvedPortal ? (
+                <Section title="내 인천대 계정">
+                  <StandalonePortalSection
                     portal={resolvedPortal}
                     onCloseDialog={onClose}
-                    onAskUnlinkClear={() => setConfirm("unlink-clear")}
+                    onAskLogout={() => setConfirm("standalone-logout")}
                   />
-                ) : (
-                  <p className="text-body-md text-on-surface-variant">
-                    학교 포털 연동은 INTIP 앱이나 PC Chrome 확장 프로그램에서 할 수 있어요. 비밀번호는 그 기기에만 저장되고 챗불이 에이전트에게 전달되지 않아요.
-                  </p>
-                )}
-              </Section>
+                </Section>
+              ) : (
+                <>
+                  <Section title="인팁 계정">
+                    <IntipAccountSection open={open} check={checkIntipAccount} onRelogin={onIntipRelogin} />
+                  </Section>
 
-              <Section title="실행 기기">
-                <RunnerSection runner={runner} />
-              </Section>
+                  <Section title="학교 포털">
+                    {resolvedPortal ? (
+                      <PortalSection
+                        portal={resolvedPortal}
+                        onCloseDialog={onClose}
+                        onAskUnlinkClear={() => setConfirm("unlink-clear")}
+                      />
+                    ) : (
+                      <p className="text-body-md text-on-surface-variant">
+                        학교 포털 연동은 INTIP 앱이나 PC Chrome 확장 프로그램에서 할 수 있어요. 비밀번호는 그 기기에만 저장되고 챗불이 에이전트에게 전달되지 않아요.
+                      </p>
+                    )}
+                  </Section>
 
-              <Section title="시간표·성적 출처">
-                <SourcePreferenceSection />
-              </Section>
+                  <Section title="실행 기기">
+                    <RunnerSection runner={runner} />
+                  </Section>
+
+                  <Section title="시간표·성적 출처">
+                    <SourcePreferenceSection />
+                  </Section>
+                </>
+              )}
             </div>
           ) : (
           <div
@@ -307,6 +324,22 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
         onConfirm={() => {
           setConfirm(null);
           void resolvedPortal?.unlinkPortal(true);
+        }}
+      />
+      <ConfirmDialog
+        open={confirm === "standalone-logout"}
+        title="연결을 끊고 로그아웃할까요?"
+        body="이 기기에 저장된 포털 연결 정보가 지워지고 로그인 화면으로 돌아가요."
+        confirmLabel="연결 끊기"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          setConfirm(null);
+          onClose();
+          if (onStandaloneLogout) {
+            onStandaloneLogout();
+          } else {
+            void resolvedPortal?.unlinkPortal(false);
+          }
         }}
       />
     </>
@@ -490,6 +523,58 @@ const SourcePreferenceSection: React.FC = () => {
               portalOnly ? "left-[22px] h-6 w-6 bg-on-primary" : "left-[4px] h-4 w-4 bg-outline",
             )}
           />
+        </button>
+      </div>
+    </>
+  );
+};
+
+const StandalonePortalSection: React.FC<{
+  portal: PortalSessionControl;
+  onCloseDialog: () => void;
+  onAskLogout: () => void;
+}> = ({ portal, onCloseDialog, onAskLogout }) => {
+  const masked = maskStudentId(portal.studentId);
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-shape-md bg-surface-container px-4 py-3">
+        <span
+          aria-hidden
+          className={cn(
+            "h-2.5 w-2.5 shrink-0 rounded-full",
+            portal.linked ? "bg-primary" : "bg-outline",
+          )}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-body-lg text-on-surface">
+            {portal.linked
+              ? `${masked || "학생 계정"} · 연결됨`
+              : "연결되지 않음"}
+          </p>
+          <p className="mt-0.5 text-body-sm text-on-surface-variant">
+            성적·시간표·이러닝은 서버가 아니라 이 휴대폰에서 직접 확인해요. 비밀번호는 이 기기 밖으로 나가지 않아요.
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={portal.isBusy}
+          onClick={() => {
+            onCloseDialog();
+            void portal.openAuthModal();
+          }}
+          className="state-layer h-10 rounded-full border border-outline px-4 text-label-lg text-primary disabled:opacity-60"
+        >
+          다시 로그인
+        </button>
+        <button
+          type="button"
+          disabled={portal.isBusy}
+          onClick={onAskLogout}
+          className="state-layer h-10 rounded-full px-4 text-label-lg text-error disabled:opacity-60"
+        >
+          연결 끊기
         </button>
       </div>
     </>

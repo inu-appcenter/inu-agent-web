@@ -21,6 +21,7 @@ import { ChatInput } from "./components/chat/ChatInput";
 import { FloatingOverlayView } from "./components/floating/FloatingOverlayView";
 import { useSnackbar } from "./components/m3/Snackbar";
 import { isTrustedMessage, postToParent } from "./utils/trustedMessage";
+import { isStandaloneAppMode } from "./utils/agentAuth";
 import { openIntipPopupSso } from "./utils/ssoBridge";
 
 const appPortalBridge = createWebBridgeClient({
@@ -455,7 +456,10 @@ export default function App() {
 
   const portalSession: PortalSessionControl | undefined = useMemo(() => {
     if (isIntipApp) {
-      const linked = Boolean(clientContext?.portal?.linked ?? standalonePortal.linked);
+      const hasRunner =
+        !isStandaloneAppMode() ||
+        Boolean(clientContext?.hasActionRunner ?? (window as any).ReactNativeWebView);
+      const linked = Boolean(clientContext?.portal?.linked ?? standalonePortal.linked) && hasRunner;
       const studentId =
         (typeof clientContext?.portal?.studentId === "string" ? clientContext.portal.studentId : "") ||
         standalonePortal.studentId;
@@ -999,6 +1003,11 @@ export default function App() {
         onProfileChange={setAgentProfile}
         onAccountDeleted={() => {
           handleClearHistory();
+          if ((window as any).ReactNativeWebView) {
+            (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "LOGOUT" }));
+          }
+        }}
+        onStandaloneLogout={() => {
           if ((window as any).ReactNativeWebView) {
             (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "LOGOUT" }));
           }
