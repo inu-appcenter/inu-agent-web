@@ -11,6 +11,7 @@ interface PersonalizationSectionProps {
   open: boolean;
   api?: MeApi;
   onAskRelogin?: () => Promise<"done" | "unsupported" | "cancelled">;
+  onProfileChange?: (profile: AgentUserProfile | null) => void;
   onAccountDeleted?: () => void;
 }
 
@@ -20,6 +21,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
   open,
   api,
   onAskRelogin,
+  onProfileChange,
   onAccountDeleted,
 }) => {
   const snackbar = useSnackbar();
@@ -66,13 +68,14 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
       try {
         const next = await api.updateProfile(patch);
         setProfile(next);
+        onProfileChange?.(next);
       } catch {
         snackbar({ message: "설정을 저장하지 못했어요." });
       } finally {
         setSaving(false);
       }
     },
-    [api, profile, snackbar],
+    [api, onProfileChange, profile, snackbar],
   );
 
   const toggleTag = (tag: string) => {
@@ -143,6 +146,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
       await api.deleteAccount();
       setConfirmDeleteAccount(false);
       setProfile(null);
+      onProfileChange?.(null);
       setMemories([]);
       setUnauth(true);
       snackbar({ message: "에이전트 대화와 개인화 데이터를 모두 삭제했어요." });
