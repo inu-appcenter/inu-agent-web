@@ -23,7 +23,13 @@ import {
 import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 import { jobsApi } from "../utils/jobs";
-import { exchangeAgentToken, getAgentAuthHeaders, getAgentToken, setDirectAgentToken } from "../utils/agentAuth";
+import {
+  exchangeAgentToken,
+  getAgentAuthHeaders,
+  getAgentToken,
+  isStandaloneAppMode,
+  setDirectAgentToken,
+} from "../utils/agentAuth";
 import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
 
 export const AGENT_TIMELINE_ROOM_ID = "agent-timeline";
@@ -779,20 +785,28 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         ev.origin === window.location.origin
       ) {
         setDirectAgentToken(data.accessToken, typeof data.expiresIn === "number" ? data.expiresIn : 1800);
-        if (typeof data.portalLinked === "boolean" || typeof data.studentId === "string") {
-          const prev = clientContextRef.current || {};
-          const nextCtx = {
-            ...prev,
-            isApp: true,
-            portal: {
-              ...(prev.portal || {}),
-              linked: Boolean(data.portalLinked),
-              studentId: typeof data.studentId === "string" ? data.studentId : (prev.portal?.studentId || ""),
-            },
-          };
-          clientContextRef.current = nextCtx;
-          setClientContext(nextCtx);
+        const incomingCaps = Array.isArray(data.capabilities) ? data.capabilities.map(String) : null;
+        if (incomingCaps) {
+          appCapabilitiesRef.current = incomingCaps;
+          setViewerSupported(incomingCaps);
         }
+        const prev = clientContextRef.current || {};
+        const nextCtx: Record<string, any> = {
+          ...prev,
+          isApp: true,
+          ...(typeof data.hasActionRunner === "boolean" ? { hasActionRunner: data.hasActionRunner } : {}),
+          ...(incomingCaps ? { capabilities: incomingCaps, browserActions: incomingCaps.includes("browser_action") } : {}),
+          portal:
+            typeof data.portalLinked === "boolean" || typeof data.studentId === "string"
+              ? {
+                  ...(prev.portal || {}),
+                  linked: Boolean(data.portalLinked),
+                  studentId: typeof data.studentId === "string" ? data.studentId : (prev.portal?.studentId || ""),
+                }
+              : prev.portal,
+        };
+        clientContextRef.current = nextCtx;
+        setClientContext(nextCtx);
         serverSyncedRef.current = true;
         void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
           if (prof) setAgentProfile(prof);
@@ -1138,6 +1152,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         ? action.auth_domain === "STARINU"
           ? "STARinU 페이지를 백그라운드에서 탐색 중입니다..."
           : "인천대학교 페이지를 백그라운드에서 탐색 중입니다..."
+        : isStandaloneAppMode()
+        ? "이 기기에서 학교 포털을 직접 확인하는 중..."
         : "기기 보안 영역에서 안전하게 학교 시스템 데이터를 확인 중입니다...";
 
       const actionStatus = {
@@ -1307,6 +1323,38 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
         if (!actionResult) return;
         console.log("[INU-Agent-Web] Received native action result:", actionResult);
+
+        if (actionResult.success && isStandaloneAppMode()) {
+          const doneId = `action_${actionResult.action_id}`;
+          const doneRoomId = actionMetaMapRef.current.get(actionResult.action_id)?.roomId || currentRoomIdRef.current;
+          const doneMsgId = actionMetaMapRef.current.get(actionResult.action_id)?.msgId || lastAssistantMsgIdRef.current;
+          setRooms((prev) =>
+            prev.map((r) =>
+              r.id !== doneRoomId
+                ? r
+                : {
+                    ...r,
+                    messages: r.messages.map((msg) =>
+                      msg.id !== doneMsgId
+                        ? msg
+                        : {
+                            ...msg,
+                            toolStatuses: (msg.toolStatuses || []).map((t) =>
+                              t.id === doneId
+                                ? { ...t, title: "이 기기에서 직접 확인함", state: "completed" as const }
+                                : t,
+                            ),
+                            timeline: (msg.timeline || []).map((t) =>
+                              t.id === doneId
+                                ? { ...t, text: "이 기기에서 직접 확인함", state: "completed" as const }
+                                : t,
+                            ),
+                          },
+                    ),
+                  },
+            ),
+          );
+        }
 
         if (pendingActionTimerRef.current) {
           clearTimeout(pendingActionTimerRef.current);
