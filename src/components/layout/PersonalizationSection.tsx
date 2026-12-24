@@ -312,6 +312,49 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             <option value="auto_safe">조회 자동, 변경 전 확인</option>
           </select>
         </div>
+        <div className="space-y-1.5 border-t border-outline-variant/60 pt-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p id="snapshot-sync-label" className="text-body-md text-on-surface">개인 학사 스냅샷 동기화</p>
+              <p className="text-body-sm text-on-surface-variant">
+                시간표·LMS 미제출 과제·도서 반납일을 기기에서 요약해 아침 브리핑에 포함해요.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-labelledby="snapshot-sync-label"
+              aria-checked={Boolean(profile.campusSnapshotOptIn)}
+              disabled={saving}
+              onClick={() => void updateProfile({ campusSnapshotOptIn: !profile.campusSnapshotOptIn })}
+              className={cn(
+                "flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors",
+                profile.campusSnapshotOptIn ? "bg-primary" : "bg-surface-container-highest",
+              )}
+            >
+              <span
+                className={cn(
+                  "block h-5 w-5 rounded-full bg-on-primary transition-transform",
+                  profile.campusSnapshotOptIn ? "translate-x-5" : "translate-x-0",
+                )}
+              />
+            </button>
+          </div>
+          {profile.campusSnapshotOptIn && (
+            <button
+              type="button"
+              onClick={() => {
+                void api
+                  .deleteCampusSnapshot()
+                  .then(() => snackbar({ message: "동기화된 학사 스냅샷을 지웠어요." }))
+                  .catch(() => snackbar({ message: "스냅샷을 지우지 못했어요." }));
+              }}
+              className="state-layer rounded-full px-2.5 py-1 text-label-md text-error"
+            >
+              동기화된 학사 스냅샷 삭제
+            </button>
+          )}
+        </div>
       </div>
 
       {profile.mutedTopics && profile.mutedTopics.length > 0 && (
@@ -402,6 +445,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                         if (e.key === "Enter" && !e.nativeEvent.isComposing) void handleSaveMemoryEdit(mem.id);
                         if (e.key === "Escape") setEditingMemoryId(null);
                       }}
+                      maxLength={200}
                       className="h-9 min-w-0 flex-1 rounded-lg border border-primary bg-transparent px-2.5 text-body-md text-on-surface outline-none"
                     />
                     <button
@@ -413,7 +457,14 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <span className="min-w-0 flex-1 break-words text-body-md text-on-surface">{mem.factText}</span>
+                  <div className="min-w-0 flex-1">
+                    <span className="break-words text-body-md text-on-surface">{mem.factText}</span>
+                    {mem.source && mem.source !== "MANUAL" && (
+                      <span className="ml-2 inline-flex rounded-full bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant">
+                        자동 기억
+                      </span>
+                    )}
+                  </div>
                 )}
                 {editingMemoryId !== mem.id && (
                   <button

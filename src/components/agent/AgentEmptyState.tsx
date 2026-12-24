@@ -69,6 +69,7 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
     agentProfile?.interestTags?.length ? agentProfile.interestTags : ["장학", "학사"],
   );
   const [briefingTime, setBriefingTime] = useState<string>(agentProfile?.briefingTime || "08:00");
+  const [snapshotOptIn, setSnapshotOptIn] = useState<boolean>(Boolean(agentProfile?.campusSnapshotOptIn));
   const [stepStates, setStepStates] = useState<StepState[]>(["pending", "pending", "pending", "pending"]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -79,6 +80,9 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
     }
     if (agentProfile.briefingTime && stage === "setup") {
       setBriefingTime(agentProfile.briefingTime);
+    }
+    if (stage === "setup") {
+      setSnapshotOptIn(Boolean(agentProfile.campusSnapshotOptIn));
     }
   }, [agentProfile, stage]);
 
@@ -107,6 +111,7 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
         briefingEnabled: true,
         briefingTime,
         interestTags: selectedTags,
+        campusSnapshotOptIn: snapshotOptIn,
       });
       await pause(280);
       setStepStates(["done", "active", "pending", "pending"]);
@@ -135,7 +140,7 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
       setStepStates((prev) => prev.map((s) => (s === "active" ? "error" : s)));
       setStage("setup");
     }
-  }, [briefingTime, me, onCompleted, onOpenOnboarding, onSyncTimeline, prefersReducedMotion, selectedTags]);
+  }, [briefingTime, me, onCompleted, onOpenOnboarding, onSyncTimeline, prefersReducedMotion, selectedTags, snapshotOptIn]);
 
   const doneCount = stepStates.filter((s) => s === "done").length;
   const progressRatio = doneCount / AWAKENING_STEPS.length;
@@ -284,6 +289,34 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div className="mt-5 border-t border-outline-variant/60 pt-4">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={snapshotOptIn}
+                      onClick={() => setSnapshotOptIn((v) => !v)}
+                      className="flex w-full items-center justify-between gap-3 text-left"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-label-lg text-on-surface">시간표·과제·도서 반납일 함께 챙기기</p>
+                        <p className="mt-0.5 text-body-sm text-on-surface-variant">
+                          비밀번호·성적 없이 요약 일정만 기기에서 동기화해요.
+                        </p>
+                      </div>
+                      <span
+                        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
+                          snapshotOptIn ? "bg-primary" : "bg-surface-container-highest"
+                        }`}
+                      >
+                        <span
+                          className={`mt-1 block h-5 w-5 rounded-full bg-on-primary transition-transform ${
+                            snapshotOptIn ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
+                      </span>
+                    </button>
                   </div>
                 </motion.div>
 
