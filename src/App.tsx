@@ -234,6 +234,18 @@ export default function App() {
   };
 
   const hasMessages = currentRoom.messages.length > 0;
+  const [hasGuideParam, setHasGuideParam] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).has("guide");
+  });
+
+  useEffect(() => {
+    const syncGuideParam = () => {
+      setHasGuideParam(new URLSearchParams(window.location.search).has("guide"));
+    };
+    window.addEventListener("popstate", syncGuideParam);
+    return () => window.removeEventListener("popstate", syncGuideParam);
+  }, []);
 
   // 대화가 시작되면 안내 화면 위치(?guide=)를 URL에서 지운다. 입력창으로 바로 물어본 경우도 포함.
   useEffect(() => {
@@ -242,6 +254,7 @@ export default function App() {
     if (!url.searchParams.has("guide")) return;
     url.searchParams.delete("guide");
     window.history.replaceState(window.history.state, "", url);
+    setHasGuideParam(false);
   }, [hasMessages]);
 
   const hasIframeParent =
@@ -532,6 +545,22 @@ export default function App() {
   useHistoryLayer(onboardingOpen, handleDismissOnboarding, "onboarding");
   useHistoryLayer(isInActiveSession, handleReturnHome, "session");
 
+  const canHandleBack =
+    settingsOpen ||
+    onboardingOpen ||
+    (isModalNav && drawerOpen) ||
+    loopsOpen ||
+    searchOpen ||
+    isTimelineActive ||
+    hasMessages ||
+    hasGuideParam;
+
+  useEffect(() => {
+    (window as unknown as { ReactNativeWebView?: { postMessage: (m: string) => void } }).ReactNativeWebView?.postMessage(
+      JSON.stringify({ type: "CAN_HANDLE_BACK", canGoBack: canHandleBack }),
+    );
+  }, [canHandleBack]);
+
   // 안드로이드 하드웨어 뒤로가기(HARDWARE_BACK) 우선순위 처리
   const backStateRef = useRef({
     settingsOpen,
@@ -636,7 +665,7 @@ export default function App() {
         reply(true);
         return;
       }
-      // 9) 메인 랜딩 루트 -> 앱이 종료 확인 토스트/종료 처리
+      // 9) 메인 랜딩 루트 -> 앱(OS)에 뒤로가기 위임
       reply(false);
     };
     window.addEventListener("message", onMessage);
