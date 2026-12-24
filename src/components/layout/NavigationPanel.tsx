@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  CheckCircle2,
   EllipsisVertical,
   PanelLeftClose,
   PanelLeftOpen,
@@ -37,6 +38,8 @@ interface NavigationPanelProps {
   onOpenSettings: () => void;
   onOpenTimeline?: () => void;
   isTimelineActive?: boolean;
+  onOpenLoops?: () => void;
+  isLoopsActive?: boolean;
   onOpenSearch?: () => void;
   isSearchActive?: boolean;
   unreadProactiveCount?: number;
@@ -84,6 +87,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onOpenSettings,
   onOpenTimeline,
   isTimelineActive = false,
+  onOpenLoops,
+  isLoopsActive = false,
   onOpenSearch,
   isSearchActive = false,
   unreadProactiveCount = 0,
@@ -142,6 +147,31 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             )}
           </button>
         )}
+        <button
+          type="button"
+          onClick={onNewChat}
+          aria-label="새 채팅"
+          title="새 채팅"
+          className="state-layer flex h-14 w-14 items-center justify-center rounded-shape-lg bg-primary-container text-on-primary-container"
+        >
+          <SquarePen className="h-6 w-6" />
+        </button>
+        {onOpenLoops && (
+          <button
+            type="button"
+            onClick={onOpenLoops}
+            aria-label="마감·할 일"
+            title="마감·할 일"
+            className={cn(
+              "state-layer flex h-12 w-12 items-center justify-center rounded-shape-lg transition-colors",
+              isLoopsActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface-variant",
+            )}
+          >
+            <CheckCircle2 className="h-5 w-5" />
+          </button>
+        )}
         {onOpenSearch && (
           <button
             type="button"
@@ -158,15 +188,6 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
             <Search className="h-5 w-5" />
           </button>
         )}
-        <button
-          type="button"
-          onClick={onNewChat}
-          aria-label="새 대화"
-          title="새 대화"
-          className="state-layer flex h-14 w-14 items-center justify-center rounded-shape-lg bg-primary-container text-on-primary-container"
-        >
-          <SquarePen className="h-6 w-6" />
-        </button>
         <div className="flex-1" />
         <IconButton label="설정" onClick={onOpenSettings}>
           <Settings className="h-6 w-6" />
@@ -218,6 +239,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           onOpenSettings={onOpenSettings}
           onOpenTimeline={onOpenTimeline}
           isTimelineActive={isTimelineActive}
+          onOpenLoops={onOpenLoops}
+          isLoopsActive={isLoopsActive}
           onOpenSearch={onOpenSearch}
           isSearchActive={isSearchActive}
           unreadProactiveCount={unreadProactiveCount}
@@ -242,6 +265,8 @@ const PanelContents: React.FC<
   onOpenSettings,
   onOpenTimeline,
   isTimelineActive = false,
+  onOpenLoops,
+  isLoopsActive = false,
   onOpenSearch,
   isSearchActive = false,
   unreadProactiveCount = 0,
@@ -263,7 +288,7 @@ const PanelContents: React.FC<
       <div className="flex items-center gap-1 py-3 pl-4 pr-2">
         <img src={ChatbotLogo} alt="" className="h-9 w-9 shrink-0" />
         <div className="min-w-0 flex-1 pl-2">
-          <p className="truncate text-title-md text-on-surface">챗불이 에이전트</p>
+          <p className="truncate text-title-md text-on-surface">챗불이</p>
           <p className="truncate text-body-sm text-on-surface-variant">인천대학교 캠퍼스 비서</p>
         </div>
         {isModal ? (
@@ -298,6 +323,29 @@ const PanelContents: React.FC<
             )}
           </button>
         )}
+        <button
+          type="button"
+          data-autofocus
+          onClick={onNewChat}
+          className="state-layer flex h-12 w-full items-center gap-3 rounded-shape-lg bg-primary-container px-4 text-label-lg text-on-primary-container"
+        >
+          <SquarePen className="h-5 w-5" />새 채팅
+        </button>
+        {onOpenLoops && (
+          <button
+            type="button"
+            onClick={onOpenLoops}
+            className={cn(
+              "state-layer flex h-12 w-full items-center gap-3 rounded-shape-lg px-4 text-label-lg transition-colors",
+              isLoopsActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface hover:bg-surface-container-high/60",
+            )}
+          >
+            <CheckCircle2 className="h-5 w-5 shrink-0" />
+            <span className="flex-1 text-left truncate">마감·할 일</span>
+          </button>
+        )}
         {onOpenSearch && (
           <button
             type="button"
@@ -313,14 +361,6 @@ const PanelContents: React.FC<
             <span className="flex-1 text-left truncate">통합 검색</span>
           </button>
         )}
-        <button
-          type="button"
-          data-autofocus
-          onClick={onNewChat}
-          className="state-layer flex h-14 w-full items-center gap-3 rounded-shape-lg bg-primary-container px-4 text-label-lg text-on-primary-container"
-        >
-          <SquarePen className="h-5 w-5" />새 대화
-        </button>
       </div>
 
       {filled.length > 0 && (

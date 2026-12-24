@@ -12,6 +12,7 @@ import { TopAppBar, type PortalSessionControl } from "./components/layout/TopApp
 import { SettingsDialog } from "./components/layout/SettingsDialog";
 import { AgentOnboardingDialog } from "./components/onboarding/AgentOnboardingDialog";
 import { AgentEmptyState } from "./components/agent/AgentEmptyState";
+import { OpenLoopsView } from "./components/agent/OpenLoopsView";
 import { HomeScreen } from "./components/home/HomeScreen";
 import { CampusSearchView } from "./components/search/CampusSearchView";
 import { MessageBubble } from "./components/chat/MessageBubble";
@@ -92,6 +93,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [loopsOpen, setLoopsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
@@ -111,11 +113,13 @@ export default function App() {
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const closeLoops = useCallback(() => setLoopsOpen(false), []);
 
   // 드로어와 설정은 history 한 칸씩. 안드로이드 뒤로가기로 닫힌다.
   useHistoryLayer(isModalNav && drawerOpen, closeDrawer, "drawer");
   useHistoryLayer(settingsOpen, closeSettings, "settings");
   useHistoryLayer(searchOpen, closeSearch, "campus-search");
+  useHistoryLayer(loopsOpen, closeLoops, "open-loops");
 
   // 화면이 넓어져 드로어가 고정 패널이 되면 모달 상태를 정리한다
   useEffect(() => {
@@ -512,11 +516,19 @@ export default function App() {
 
   const handleOpenTimeline = useCallback(() => {
     setSearchOpen(false);
+    setLoopsOpen(false);
     openAgentTimeline();
     setDrawerOpen(false);
   }, [openAgentTimeline]);
 
+  const handleOpenLoops = useCallback(() => {
+    setSearchOpen(false);
+    setLoopsOpen(true);
+    setDrawerOpen(false);
+  }, []);
+
   const handleOpenSearch = useCallback(() => {
+    setLoopsOpen(false);
     setSearchOpen(true);
     setDrawerOpen(false);
   }, []);
@@ -524,6 +536,7 @@ export default function App() {
   const handleAskFromSearch = useCallback(
     (prompt: string) => {
       setSearchOpen(false);
+      setLoopsOpen(false);
       createNewRoom();
       void sendMessage(prompt);
     },
@@ -579,17 +592,21 @@ export default function App() {
     currentRoomId,
     onSelectRoom: (id: string) => {
       setSearchOpen(false);
+      setLoopsOpen(false);
       handleSelectRoom(id);
     },
     onNewChat: () => {
       setSearchOpen(false);
+      setLoopsOpen(false);
       handleNewChat();
     },
     onDeleteRoom: handleDeleteRoom,
     onRenameRoom: updateRoomTitle,
     onOpenSettings: openSettings,
     onOpenTimeline: handleOpenTimeline,
-    isTimelineActive: !searchOpen && isTimelineActive,
+    isTimelineActive: !searchOpen && !loopsOpen && isTimelineActive,
+    onOpenLoops: handleOpenLoops,
+    isLoopsActive: loopsOpen,
     onOpenSearch: handleOpenSearch,
     isSearchActive: searchOpen,
     unreadProactiveCount,
@@ -611,17 +628,20 @@ export default function App() {
         <TopAppBar
           windowClass={windowClass}
           title={
-            searchOpen
-              ? "통합 검색"
-              : isTimelineActive
-                ? "에이전트"
-                : hasMessages
-                  ? currentRoom.title || "새 대화"
-                  : null
+            loopsOpen
+              ? "마감·할 일"
+              : searchOpen
+                ? "통합 검색"
+                : isTimelineActive
+                  ? "에이전트"
+                  : hasMessages
+                    ? currentRoom.title || "새 채팅"
+                    : null
           }
           onOpenNav={() => setDrawerOpen(true)}
           onNewChat={() => {
             setSearchOpen(false);
+            setLoopsOpen(false);
             handleNewChat();
           }}
           onOpenSettings={openSettings}
@@ -653,7 +673,14 @@ export default function App() {
           </div>
         )}
 
-        {searchOpen ? (
+        {loopsOpen ? (
+          <OpenLoopsView
+            me={me}
+            isLoggedIn={Boolean(agentProfile)}
+            onAskAgent={handleAskFromSearch}
+            onOpenTimeline={handleOpenTimeline}
+          />
+        ) : searchOpen ? (
           <CampusSearchView onAskAgent={handleAskFromSearch} />
         ) : (
         <>
@@ -742,6 +769,7 @@ export default function App() {
                       isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
                       onConfirmTask={respondToConfirmation}
                       onProactiveFeedback={submitMessageFeedback}
+                      onReplyProactive={handlePrefillPrompt}
                       onAction={(url) => {
                         if (url) window.open(url, "_blank", "noopener,noreferrer");
                       }}
@@ -783,7 +811,7 @@ export default function App() {
           onSendMessage={sendMessage}
           isLoading={isLoading}
           onStopGeneration={stopGeneration}
-          placeholder="챗불이 에이전트에게 물어보기"
+          placeholder={isTimelineActive ? "에이전트에게 답장하거나 물어보기" : "챗불이에게 물어보기"}
           draft={inputDraft}
           onLogoClick={isFloatingMode ? () => setAiState(aiState === "expanded" ? "answering" : "expanded") : undefined}
         />
