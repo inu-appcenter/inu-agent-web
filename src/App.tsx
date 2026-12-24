@@ -759,6 +759,7 @@ export default function App() {
         runner={isIntipApp ? "app" : extensionSession.extensionInstalled ? "extension" : "none"}
         jobs={jobs}
         me={me}
+        onProfileChange={setAgentProfile}
         onAccountDeleted={() => {
           handleClearHistory();
           if ((window as any).ReactNativeWebView) {

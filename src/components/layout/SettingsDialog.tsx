@@ -13,7 +13,7 @@ import {
   type SourcePreference,
 } from "../../utils/integrations";
 import type { AgentJob, JobsApi } from "../../utils/jobs";
-import type { MeApi } from "../../utils/meApi";
+import type { AgentUserProfile, MeApi } from "../../utils/meApi";
 import { JobsSection } from "./JobsSection";
 import { PersonalizationSection } from "./PersonalizationSection";
 
@@ -42,6 +42,8 @@ interface SettingsDialogProps {
   jobs?: JobsApi;
   /** 설정 > 개인화 탭: 에이전트 프로필·기억 API */
   me?: MeApi;
+  /** 설정 > 개인화에서 프로필이 변경·삭제될 때 상위 상태 동기화 */
+  onProfileChange?: (profile: AgentUserProfile | null) => void;
   /** 에이전트 계정 전체 삭제 후 로컬 상태 정리 콜백 */
   onAccountDeleted?: () => void;
 }
@@ -83,6 +85,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   runner = "none",
   jobs,
   me,
+  onProfileChange,
   onAccountDeleted,
 }) => {
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -161,6 +164,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
                   open={open && tab === "personalization"}
                   api={me}
                   onAskRelogin={onIntipRelogin}
+                  onProfileChange={onProfileChange}
                   onAccountDeleted={onAccountDeleted}
                 />
               </Section>
