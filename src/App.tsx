@@ -731,6 +731,7 @@ export default function App() {
           recognizedText={recognizedText || lastUserMessage?.content || ""}
           setRecognizedText={setRecognizedText}
           onSendMessage={sendMessage}
+          isLoading={isLoading}
           onStopGeneration={stopGeneration}
           onConfirmTask={respondToConfirmation}
           onClose={() => setAiState("closed")}

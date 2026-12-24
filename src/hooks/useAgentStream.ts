@@ -65,27 +65,25 @@ function withoutPortalAuthStep(cards?: GenerativeCard[]): GenerativeCard[] | und
   return filtered.length === cards.length ? cards : filtered;
 }
 
-function settleMessageStatuses(msg: ChatMessage): ChatMessage {
+function settleMessageStatuses(msg: ChatMessage, opts?: { cancelled?: boolean }): ChatMessage {
+  const cancelled = Boolean(opts?.cancelled);
+  const settleState = (s?: "running" | "completed" | "cancelled") =>
+    s === "running" || (s as string) === "handoff"
+      ? (cancelled ? ("cancelled" as const) : ("completed" as const))
+      : s;
   const toolStatuses = (msg.toolStatuses || [])
-    .filter((t) => !isPendingActionStatus(t.id))
-    .map((t) =>
-      t.state === "running" || (t.state as string) === "handoff"
-        ? { ...t, state: "completed" as const }
-        : t,
-    );
+    .filter((t) => cancelled || !isPendingActionStatus(t.id))
+    .map((t) => ({ ...t, state: settleState(t.state) ?? "completed" }));
   const timeline = (msg.timeline || [])
-    .filter((t) => !isPendingActionStatus(t.id))
-    .map((t) =>
-      t.state === "running" || (t.state as string) === "handoff"
-        ? { ...t, state: "completed" as const }
-        : t,
-    );
+    .filter((t) => cancelled || !isPendingActionStatus(t.id))
+    .map((t) => (t.state ? { ...t, state: settleState(t.state) } : t));
   const plan = msg.plan?.map((item) =>
     item.status === "in_progress" ? { ...item, status: "pending" as const } : item,
   );
   return {
     ...msg,
     isStreaming: false,
+    ...(cancelled ? { stopped: true } : {}),
     cards: withoutPortalAuthStep(msg.cards),
     plan,
     toolStatuses,
@@ -101,7 +99,7 @@ function readRoomsFromStorage(): ChatRoom[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.map((room: ChatRoom) => ({
       ...room,
-      messages: Array.isArray(room.messages) ? room.messages.map(settleMessageStatuses) : [],
+      messages: Array.isArray(room.messages) ? room.messages.map((m) => settleMessageStatuses(m)) : [],
     }));
   } catch {
     return [];
@@ -357,6 +355,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const [recognizedText, setRecognizedText] = useState<string>("");
   const clientContextRef = useRef<Record<string, any> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
   const currentRoomIdRef = useRef(currentRoomId);
   const lastUserMessageRef = useRef<string>("");
   const lastAssistantMsgIdRef = useRef<string>("");
@@ -366,7 +365,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const portalAuthStepRef = useRef<{ roomId: string; msgId: string } | null>(null);
   const processedActionIdsRef = useRef<Set<string>>(new Set());
   const actionMetaMapRef = useRef<
-    Map<string, { originalMessage: string; roomId: string; msgId: string }>
+    Map<string, { originalMessage: string; roomId: string; msgId: string; runId: string }>
   >(new Map());
   const hasPendingActionRef = useRef<boolean>(false);
   const pendingActionTimerRef = useRef<any>(null);
@@ -928,7 +927,81 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     });
   }, []);
 
+  const sendCancelClientAction = useCallback((actionId: string, roomId: string) => {
+    const hasIframeParent =
+      typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+    const hasNative = !hasIframeParent && Boolean((window as any).ReactNativeWebView);
+    const hasExtension = !hasIframeParent && !hasNative && isExtensionAgentEnvironment();
+
+    if (hasIframeParent) {
+      postToParent({
+        type: "CANCEL_AGENT_ACTION",
+        requestId: actionId,
+        actionId,
+        sessionId: roomId,
+      });
+    } else if (hasNative) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({
+          type: "cancelAgentAction",
+          requestId: actionId,
+          payload: { actionId },
+          sessionId: roomId,
+        }),
+      );
+    } else if (hasExtension) {
+      void agentWebBridge
+        .sendAction("cancelAgentAction", { actionId, sessionId: roomId }, 3000)
+        .catch(() => undefined);
+    }
+  }, []);
+
+  const stopGeneration = useCallback(() => {
+    const activeRoomId = currentRoomIdRef.current;
+    const pendingActionId = lastPendingInstructionRef.current?.action_id;
+
+    // 현재 실행 세대를 무효화해 뒤늦게 도착하는 단말기 결과·콜백을 무시한다
+    activeRunIdRef.current = null;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (pendingActionTimerRef.current) {
+      clearTimeout(pendingActionTimerRef.current);
+      pendingActionTimerRef.current = null;
+    }
+    hasPendingActionRef.current = false;
+    lastPendingInstructionRef.current = null;
+
+    if (portalAuthStepRef.current) {
+      const step = portalAuthStepRef.current;
+      showPortalAuthStep(step.roomId, step.msgId, "cancelled");
+    }
+
+    if (pendingActionId) {
+      sendCancelClientAction(pendingActionId, activeRoomId);
+    }
+
+    setIsLoading(false);
+    setRooms((prev) =>
+      prev.map((r) =>
+        r.id === activeRoomId
+          ? {
+              ...r,
+              messages: r.messages.map((m) =>
+                m.isStreaming ? settleMessageStatuses(m, { cancelled: true }) : m,
+              ),
+            }
+          : r,
+      ),
+    );
+  }, [sendCancelClientAction, showPortalAuthStep]);
+
   const deleteRoom = useCallback((id: string) => {
+    if (isLoadingRef.current && currentRoomIdRef.current === id) {
+      stopGeneration();
+    }
     setRooms((prev) => {
       let next = prev.filter((r) => r.id !== id);
       // 보고 있던 대화를 지우면 빈 대화(홈)로 이동한다. 다른 대화로 튀지 않게 하기 위해서다.
@@ -945,7 +1018,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       }
       return next;
     });
-  }, []);
+  }, [stopGeneration]);
 
   /** 삭제 직후 "실행 취소"로 대화를 원래 자리에 되돌린다. */
   const restoreRoom = useCallback((room: ChatRoom, index: number, makeCurrent: boolean) => {
@@ -967,28 +1040,13 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   }, []);
 
   const clearHistory = useCallback(() => {
+    if (isLoadingRef.current) {
+      stopGeneration();
+    }
     const freshId = generateUUID();
     setRooms([{ id: freshId, title: "새로운 대화", createdAt: Date.now(), messages: [] }]);
     setCurrentRoomId(freshId);
-  }, []);
-
-  const stopGeneration = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsLoading(false);
-    setRooms((prev) =>
-      prev.map((r) =>
-        r.id === currentRoomId
-          ? {
-              ...r,
-              messages: r.messages.map((m) => ({ ...m, isStreaming: false })),
-            }
-          : r
-      )
-    );
-  }, [currentRoomId]);
+  }, [stopGeneration]);
 
   const armPendingActionTimeout = useCallback(
     (action: ClientActionInstruction, targetRoomId: string, targetMsgId: string) => {
@@ -1049,6 +1107,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       originalMessage: string,
       targetRoomId: string,
       targetMsgId: string,
+      runId: string,
     ): boolean => {
       // Android WebView는 child iframe에도 window.ReactNativeWebView를 노출하므로
       // iframe 부모가 있으면 반드시 부모(inu-portal-web) 중계를 우선한다.
@@ -1067,6 +1126,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         originalMessage,
         roomId: targetRoomId,
         msgId: targetMsgId,
+        runId,
       });
 
       const isBrowserAction = action.protocol === "BROWSER_ACTION";
@@ -1254,6 +1314,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         }
 
         const actionMeta = actionMetaMapRef.current.get(actionResult.action_id);
+        if (!activeRunIdRef.current || (actionMeta?.runId && activeRunIdRef.current !== actionMeta.runId)) {
+          return;
+        }
+        const runId = actionMeta?.runId || activeRunIdRef.current;
         const targetMsgId = actionMeta?.msgId || lastAssistantMsgIdRef.current;
         const targetRoomId = actionMeta?.roomId || currentRoomIdRef.current;
         const resolvedOriginalMessage =
@@ -1387,7 +1451,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           // 연동 창을 바로 띄우지 않고, 왜 필요한지 먼저 보여 준 뒤 잠깐 있다가 연다
           showPortalAuthStep(targetRoomId, targetMsgId, "waiting", pendingInstruction.request?.url);
           await new Promise((resolve) => setTimeout(resolve, PORTAL_AUTH_NOTICE_MS));
+          if (activeRunIdRef.current !== runId) return;
           const authRes = await agentWebBridge.sendAction("openPortalAuthModal", null, 180000);
+          if (activeRunIdRef.current !== runId) return;
           showPortalAuthStep(targetRoomId, targetMsgId, authRes.success ? "linked" : "cancelled");
           if (authRes.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
             window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
@@ -1398,6 +1464,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
               { instruction: pendingInstruction },
               45000,
             );
+            if (activeRunIdRef.current !== runId) return;
             if (retryRes.errorCode === "EXTENSION_CONTEXT_INVALIDATED") {
               window.dispatchEvent(new CustomEvent("inuExtensionContextInvalidated"));
             }
@@ -1472,6 +1539,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
         const sanitizedCallbackData = sanitizeActionCallbackData(actionResult.data);
         let dispatchedChainedAction = false;
+        const cbController = new AbortController();
+        abortControllerRef.current = cbController;
+        setIsLoading(true);
 
         // 1. Resume Stream via POST /api/v1/chat/action-callback
         const roomScope = targetRoomId === AGENT_TIMELINE_ROOM_ID ? "TIMELINE" : "CHAT_ROOM";
@@ -1513,6 +1583,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
               "X-AppCenter-Client": clientTenant,
             },
             body: JSON.stringify(callbackBody),
+            signal: cbController.signal,
           });
 
           if (!callbackResponse.ok || !callbackResponse.body) {
@@ -1644,12 +1715,14 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                     }),
                   );
                 } else if (event.event_type === "ACTION_REQUIRED" && event.action) {
+                  if (activeRunIdRef.current !== runId) break;
                   const chainedAction: ClientActionInstruction = event.action;
                   const dispatched = dispatchClientAction(
                     chainedAction,
                     resolvedOriginalMessage,
                     targetRoomId,
                     targetMsgId,
+                    runId,
                   );
                   if (dispatched) {
                     dispatchedChainedAction = true;
@@ -1700,7 +1773,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
               }
             }
           }
-        } catch (streamErr) {
+        } catch (streamErr: any) {
+          if (streamErr?.name === "AbortError" || activeRunIdRef.current !== runId) {
+            return;
+          }
           console.warn("[INU-Agent-Web] Action callback stream failed, falling back to /api/v1/action/report:", streamErr);
           // Fallback to /api/v1/action/report
           try {
@@ -1731,6 +1807,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
             console.warn("[INU-Agent-Web] Fallback report error:", fbErr);
           }
         } finally {
+          if (abortControllerRef.current === cbController) {
+            abortControllerRef.current = null;
+          }
           if (!dispatchedChainedAction) {
             hasPendingActionRef.current = false;
             setIsLoading(false);
@@ -1932,6 +2011,8 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       );
       setIsLoading(true);
 
+      const runId = generateUUID();
+      activeRunIdRef.current = runId;
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
@@ -2214,6 +2295,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                   text,
                   currentRoomId,
                   assistantMsgId,
+                  runId,
                 );
                 if (!dispatched) {
                   // Fallback card for standalone web browser without device bridge
@@ -2317,8 +2399,12 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           );
         }
       } finally {
-        setIsLoading(false);
-        abortControllerRef.current = null;
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        if (!hasPendingActionRef.current) {
+          setIsLoading(false);
+        }
       }
     },
     [isLoading, currentRoom, currentRoomId, clientTenant, applyTaskEvent]

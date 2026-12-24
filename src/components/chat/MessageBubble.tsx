@@ -221,10 +221,11 @@ const TOOL_ICONS: Record<string, React.FC<{ className?: string }>> = {
   INU_AI_KNOWLEDGE: Compass,
 };
 
-type StepState = "running" | "done" | "empty" | "failed";
+type StepState = "running" | "done" | "empty" | "failed" | "cancelled";
 
 const stepState = (state?: string, text?: string): StepState => {
   if (state === "running") return "running";
+  if (state === "cancelled") return "cancelled";
   if (state === "failed" || text?.includes("실패") || text?.includes("오류")) return "failed";
   if (text?.includes("결과 없음")) return "empty";
   return "done";
@@ -237,6 +238,7 @@ const StepIcon: React.FC<{ state: StepState }> = ({ state }) => {
         <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
       </span>
     );
+  if (state === "cancelled") return <Minus className="h-4 w-4 text-on-surface-variant" aria-label="중단됨" />;
   if (state === "failed") return <AlertCircle className="h-4 w-4 text-error" aria-label="실패" />;
   if (state === "empty") return <Minus className="h-4 w-4 text-on-surface-variant" aria-label="결과 없음" />;
   return <Check className="h-4 w-4 text-primary" aria-label="완료" />;
@@ -267,15 +269,18 @@ const WorkTrace: React.FC<{ message: ChatMessage; answering: boolean }> = ({ mes
   const waiting = Boolean(message.isStreaming) && !answering;
   const tools = items.filter((i) => i.type === "tool");
   const failed = tools.some((t) => stepState(t.state, t.text) === "failed");
+  const cancelled = Boolean(message.stopped) || tools.some((t) => stepState(t.state, t.text) === "cancelled");
 
   if (!waiting && items.length === 0) return null;
 
   const expanded = waiting || open;
-  const summary = failed
-    ? "일부 정보를 확인하지 못했어요"
-    : tools.length > 0
-      ? `${tools.length}곳에서 확인했어요`
-      : "생각 과정 보기";
+  const summary = cancelled
+    ? "조회를 중단했어요"
+    : failed
+      ? "일부 정보를 확인하지 못했어요"
+      : tools.length > 0
+        ? `${tools.length}곳에서 확인했어요`
+        : "생각 과정 보기";
 
   return (
     <div className="mb-3">
@@ -413,6 +418,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </div>
       )}
       <WorkTrace message={message} answering={Boolean(cleanContent)} />
+
+      {!message.isStreaming && message.stopped && !cleanContent && !(message.cards && message.cards.length > 0) && (
+        <p className="text-body-md text-on-surface-variant">답변을 중단했어요.</p>
+      )}
 
       {cleanContent && (
         <div className="chat-markdown w-full">

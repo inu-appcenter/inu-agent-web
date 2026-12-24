@@ -14,6 +14,7 @@ interface FloatingOverlayViewProps {
   recognizedText: string;
   setRecognizedText: (text: string) => void;
   onSendMessage: (text: string) => void;
+  isLoading?: boolean;
   onStopGeneration?: () => void;
   onConfirmTask?: (approved: boolean) => void;
   onClose: () => void;
@@ -43,6 +44,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   currentMessage,
   setRecognizedText,
   onSendMessage,
+  isLoading = false,
   onStopGeneration,
   onConfirmTask,
   onClose,
@@ -90,7 +92,7 @@ export const FloatingOverlayView: React.FC<FloatingOverlayViewProps> = ({
   }, [messages.length]);
 
   const sheetOpen = (aiState === "answering" || aiState === "thinking") && messages.length > 0;
-  const isGenerating = Boolean(currentMessage?.isStreaming || aiState === "thinking");
+  const isGenerating = Boolean(isLoading || currentMessage?.isStreaming || aiState === "thinking");
   const expandDisabled = Boolean(isExpandDisabled ?? isGenerating);
 
   // 손잡이 끌기: 위로 → 전체 화면, 아래로 → 닫기, 짧게 누르기 → 전체 화면
