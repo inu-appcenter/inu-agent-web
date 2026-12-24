@@ -151,7 +151,7 @@ const Welcome: React.FC<{
       >
         안녕하세요,{" "}
         <span className="whitespace-nowrap">
-          <span className="text-primary">챗불이 에이전트</span>예요.
+          <span className="text-primary">챗불이</span>예요.
         </span>
         <span className="block text-on-surface-variant">캠퍼스에서 뭐가 궁금하세요?</span>
       </h2>

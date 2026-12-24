@@ -115,7 +115,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             ) : (
               <>
                 <img src={ChatbotLogo} alt="" className="h-7 w-7 shrink-0" />
-                <h1 className="truncate text-title-md text-on-surface">챗불이 에이전트</h1>
+                <h1 className="truncate text-title-md text-on-surface">챗불이</h1>
               </>
             )}
           </div>

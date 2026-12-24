@@ -44,6 +44,8 @@ interface MessageBubbleProps {
   onConfirmTask?: (approved: boolean) => void;
   /** 선톡 메시지 피드백 콜백 */
   onProactiveFeedback?: (serverMessageId: number, feedback: "HELPFUL" | "DISMISSED" | "MUTE_TOPIC", topic?: string) => void;
+  /** 선톡 메시지에 바로 답장 프리필 콜백 */
+  onReplyProactive?: (prompt: string) => void;
 }
 
 /**
@@ -340,6 +342,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   isTaskActive = false,
   onConfirmTask,
   onProactiveFeedback,
+  onReplyProactive,
 }) => {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -392,7 +395,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     <article
       id={`msg-${message.id}`}
       data-server-message-id={message.serverMessageId}
-      aria-label={message.isProactive ? "챗불이 먼저 알려드림" : "챗불이 에이전트 답변"}
+      aria-label={message.isProactive ? "에이전트 알림" : "챗불이 답변"}
       className="mb-8 w-full"
     >
       {message.isProactive && (
@@ -498,6 +501,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
       {!message.isStreaming && message.isProactive && message.serverMessageId && onProactiveFeedback && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
+          {onReplyProactive && (
+            <button
+              type="button"
+              onClick={() => {
+                const firstLine = (message.content || "").split("\n")[0].trim().slice(0, 32);
+                onReplyProactive(firstLine ? `"${firstLine}" 관련해서 ` : "");
+              }}
+              className="state-layer h-8 rounded-full bg-secondary-container px-3 text-label-md text-on-secondary-container"
+            >
+              답장
+            </button>
+          )}
           <button
             type="button"
             disabled={message.feedback === "HELPFUL"}

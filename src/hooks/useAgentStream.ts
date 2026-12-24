@@ -1994,6 +1994,17 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         client_context: resolvedClientContext,
         history: recentHistory,
       };
+      // 에이전트 타임라인에서 6시간 이상 대화가 끊겼으면 이전 단기 작업(taskId)을 끊고 새 컨텍스트로 시작한다.
+      const TIMELINE_RESET_MS = 6 * 60 * 60 * 1000;
+      const lastRoomMsg = currentRoom.messages[currentRoom.messages.length - 1];
+      const lastRoomMsgTs = lastRoomMsg ? Date.parse(lastRoomMsg.timestamp) : NaN;
+      const isStaleTimelineTask =
+        currentRoomId === AGENT_TIMELINE_ROOM_ID &&
+        Boolean(currentRoom.taskId) &&
+        Number.isFinite(lastRoomMsgTs) &&
+        Date.now() - lastRoomMsgTs >= TIMELINE_RESET_MS;
+      const effectiveTaskId = isStaleTimelineTask ? undefined : currentRoom.taskId;
+
       if (isConfirmationReply) {
         // 승인 카드 버튼 → 대기 중인 작업 재개
         streamUrl = `${CORE_URL}/api/v1/agent/resume`;
@@ -2009,11 +2020,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         streamUrl = `${CORE_URL}/api/v1/agent/stream`;
         streamBody = {
           message: text,
-          taskId: currentRoom.taskId,
+          taskId: effectiveTaskId,
           client: clientTenant,
           clientContext: resolvedClientContext,
           // 서버가 대화를 기억하므로 기존 작업이 있으면 history를 보내지 않는다
-          history: currentRoom.taskId ? [] : recentHistory,
+          history: effectiveTaskId ? [] : recentHistory,
         };
       }
 
