@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Search, X } from "lucide-react";
 import {
   searchCampusWeb,
   type CampusSearchResponse,
   type CampusSearchResult,
 } from "../../utils/campusSearchApi";
-import { useHistoryLayer } from "../../hooks/useHistoryLayer";
 import { cn } from "../m3/cn";
 
 interface CampusSearchViewProps {
+  activeQuery: string;
+  onSubmitQuery: (query: string) => void;
+  onResetToHome: () => void;
   onAskAgent: (prompt: string) => void;
 }
 
@@ -78,28 +80,17 @@ function renderHighlighted(text: string, terms: string[]): React.ReactNode {
   );
 }
 
-function syncQueryParam(q: string): void {
-  try {
-    const url = new URL(window.location.href);
-    if (q) url.searchParams.set("q", q);
-    else url.searchParams.delete("q");
-    window.history.replaceState(window.history.state, "", url.toString());
-  } catch {
-    // history 접근 불가 환경 무시
-  }
+function isNonEmpty(s: string): boolean {
+  return s.trim().length > 0;
 }
 
-function readInitialQueryParam(): string {
-  try {
-    return (new URLSearchParams(window.location.search).get("q") || "").trim();
-  } catch {
-    return "";
-  }
-}
-
-export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }) => {
-  const [input, setInput] = useState(() => readInitialQueryParam());
-  const [activeQuery, setActiveQuery] = useState("");
+export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
+  activeQuery,
+  onSubmitQuery,
+  onResetToHome,
+  onAskAgent,
+}) => {
+  const [input, setInput] = useState(activeQuery);
   const [resultFilterSite, setResultFilterSite] = useState<string | null>(null);
   const [recentQueries, setRecentQueries] = useState<string[]>(readRecentQueries);
   const [response, setResponse] = useState<CampusSearchResponse | null>(null);
@@ -110,7 +101,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const hasSearched = activeQuery.length > 0;
+  const hasSearched = activeQuery.trim().length > 0;
 
   const pushRecent = useCallback((q: string) => {
     setRecentQueries((prev) => {
@@ -133,40 +124,25 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
     saveRecentQueries([]);
   }, []);
 
-  const resetToHome = useCallback(() => {
-    abortRef.current?.abort();
-    setInput("");
-    setActiveQuery("");
-    setResultFilterSite(null);
-    setResponse(null);
-    setError(null);
-    setLoading(false);
-    syncQueryParam("");
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, []);
-
-  // 검색 결과 화면에서 뒤로가기 1회 → 통합 검색 메인, 한 번 더 → 챗불이 메인
-  useHistoryLayer(hasSearched, resetToHome, "campus-search-results");
-
-  const runSearch = useCallback(
+  const fetchResults = useCallback(
     async (queryText: string) => {
       const cleaned = queryText.trim();
-      if (!cleaned) {
-        resetToHome();
+      abortRef.current?.abort();
+      if (!isNonEmpty(cleaned)) {
+        setResponse(null);
+        setError(null);
+        setLoading(false);
+        setResultFilterSite(null);
         return;
       }
 
-      abortRef.current?.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
-      setInput(cleaned);
-      setActiveQuery(cleaned);
       setResultFilterSite(null);
       setLoading(true);
       setError(null);
       pushRecent(cleaned);
-      syncQueryParam(cleaned);
       if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
       try {
@@ -184,20 +160,24 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
         }
       }
     },
-    [pushRecent, resetToHome],
+    [pushRecent],
   );
 
-  // URL에 ?q=가 있으면 마운트 시 자동 검색
+  // activeQuery 변화에 맞춰 검색 실행 및 입력창 동기화 (back stack / popstate 대응)
   useEffect(() => {
-    const initial = readInitialQueryParam();
-    if (initial) {
-      void runSearch(initial);
-    } else {
-      inputRef.current?.focus();
+    setInput(activeQuery);
+    if (!activeQuery.trim()) {
+      abortRef.current?.abort();
+      setResponse(null);
+      setError(null);
+      setLoading(false);
+      setResultFilterSite(null);
+      requestAnimationFrame(() => inputRef.current?.focus());
+      return;
     }
+    void fetchResults(activeQuery);
     return () => abortRef.current?.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeQuery, fetchResults]);
 
   // '/' 키로 검색창 즉시 포커스
   useEffect(() => {
@@ -214,7 +194,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runSearch(input);
+    onSubmitQuery(input);
   };
 
   const handleAskAbout = (item: CampusSearchResult) => {
@@ -321,7 +301,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
                   >
                     <button
                       type="button"
-                      onClick={() => void runSearch(q)}
+                      onClick={() => onSubmitQuery(q)}
                       className="truncate pr-1 hover:underline"
                     >
                       {q}
@@ -347,7 +327,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
                 <button
                   key={q}
                   type="button"
-                  onClick={() => void runSearch(q)}
+                  onClick={() => onSubmitQuery(q)}
                   className="state-layer h-10 rounded-full bg-surface-container-low px-4 text-label-lg text-on-surface"
                 >
                   {q}
@@ -359,8 +339,17 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
       ) : (
         <div className="w-full max-w-reading">
           <div className="sticky top-0 z-10 -mx-4 bg-surface/95 px-4 pb-3 pt-2 backdrop-blur-md medium:-mx-6 medium:px-6">
-            <form onSubmit={handleSubmit} role="search" className="w-full">
-              <div className="flex h-12 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-primary/50">
+            <form onSubmit={handleSubmit} role="search" className="flex w-full items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onResetToHome}
+                aria-label="검색 처음으로"
+                title="검색 처음으로"
+                className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-primary/50">
                 <Search className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden />
                 <input
                   ref={inputRef}
@@ -447,7 +436,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
               <p className="text-body-lg text-on-surface">{error}</p>
               <button
                 type="button"
-                onClick={() => void runSearch(activeQuery)}
+                onClick={() => void fetchResults(activeQuery)}
                 className="state-layer mt-4 h-10 rounded-full bg-primary px-5 text-label-lg text-on-primary"
               >
                 다시 시도
@@ -473,7 +462,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
                 </button>
                 <button
                   type="button"
-                  onClick={resetToHome}
+                  onClick={onResetToHome}
                   className="state-layer h-10 rounded-full bg-surface-container-high px-5 text-label-lg text-on-surface"
                 >
                   검색 처음으로

@@ -5,6 +5,7 @@ import { useExtensionSession } from "./hooks/useExtensionSession";
 import { useThemePreference } from "./hooks/useThemePreference";
 import { useWindowClass } from "./hooks/useWindowClass";
 import { useHistoryLayer } from "./hooks/useHistoryLayer";
+import { useCampusSearchRoute } from "./hooks/useCampusSearchRoute";
 import { isMobileAppEnvironment } from "./utils/navigation";
 import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { NavigationPanel } from "./components/layout/NavigationPanel";
@@ -92,9 +93,16 @@ export default function App() {
   const [navCollapsed, setNavCollapsed] = useState(readNavCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [loopsOpen, setLoopsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const {
+    searchOpen,
+    searchQuery,
+    openSearch,
+    submitSearch,
+    resetToHome: resetSearchHome,
+    leaveSearch,
+  } = useCampusSearchRoute();
   const [loginBusy, setLoginBusy] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
     try {
@@ -112,13 +120,11 @@ export default function App() {
   const isModalNav = windowClass !== "expanded";
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  const closeSearch = useCallback(() => setSearchOpen(false), []);
   const closeLoops = useCallback(() => setLoopsOpen(false), []);
 
   // 드로어와 설정은 history 한 칸씩. 안드로이드 뒤로가기로 닫힌다.
   useHistoryLayer(isModalNav && drawerOpen, closeDrawer, "drawer");
   useHistoryLayer(settingsOpen, closeSettings, "settings");
-  useHistoryLayer(searchOpen, closeSearch, "campus-search");
   useHistoryLayer(loopsOpen, closeLoops, "open-loops");
 
   // 화면이 넓어져 드로어가 고정 패널이 되면 모달 상태를 정리한다
@@ -516,10 +522,10 @@ export default function App() {
 
   const isInActiveSession = !isFloatingMode && !searchOpen && !loopsOpen && (isTimelineActive || hasMessages);
   const handleReturnHome = useCallback(() => {
-    setSearchOpen(false);
+    leaveSearch();
     setLoopsOpen(false);
     createNewRoom();
-  }, [createNewRoom]);
+  }, [createNewRoom, leaveSearch]);
 
   // 온보딩 모달 및 활성 세션(에이전트/메시지가 있는 대화방)도 history 한 칸으로 관리해
   // 브라우저·안드로이드 뒤로가기 시 메인 랜딩 페이지로 복귀시킨다.
@@ -533,13 +539,15 @@ export default function App() {
     drawerOpen: isModalNav && drawerOpen,
     loopsOpen,
     searchOpen,
+    searchQuery,
     isTimelineActive,
     hasMessages,
     closeSettings,
     handleDismissOnboarding,
     closeDrawer,
     closeLoops,
-    closeSearch,
+    resetSearchHome,
+    leaveSearch,
     handleReturnHome,
   });
   backStateRef.current = {
@@ -548,13 +556,15 @@ export default function App() {
     drawerOpen: isModalNav && drawerOpen,
     loopsOpen,
     searchOpen,
+    searchQuery,
     isTimelineActive,
     hasMessages,
     closeSettings,
     handleDismissOnboarding,
     closeDrawer,
     closeLoops,
-    closeSearch,
+    resetSearchHome,
+    leaveSearch,
     handleReturnHome,
   };
 
@@ -603,9 +613,13 @@ export default function App() {
         reply(true);
         return;
       }
-      // 6) 통합 검색 화면
+      // 6) 통합 검색 화면 (결과 → 검색 메인 → 챗불이 메인)
       if (st.searchOpen) {
-        st.closeSearch();
+        if (st.searchQuery) {
+          st.resetSearchHome();
+        } else {
+          st.leaveSearch();
+        }
         reply(true);
         return;
       }
@@ -630,32 +644,32 @@ export default function App() {
   }, []);
 
   const handleOpenTimeline = useCallback(() => {
-    setSearchOpen(false);
+    leaveSearch();
     setLoopsOpen(false);
     openAgentTimeline();
     setDrawerOpen(false);
-  }, [openAgentTimeline]);
+  }, [leaveSearch, openAgentTimeline]);
 
   const handleOpenLoops = useCallback(() => {
-    setSearchOpen(false);
+    leaveSearch();
     setLoopsOpen(true);
     setDrawerOpen(false);
-  }, []);
+  }, [leaveSearch]);
 
   const handleOpenSearch = useCallback(() => {
     setLoopsOpen(false);
-    setSearchOpen(true);
+    openSearch();
     setDrawerOpen(false);
-  }, []);
+  }, [openSearch]);
 
   const handleAskFromSearch = useCallback(
     (prompt: string) => {
-      setSearchOpen(false);
+      leaveSearch();
       setLoopsOpen(false);
       createNewRoom();
       void sendMessage(prompt);
     },
-    [createNewRoom, sendMessage],
+    [createNewRoom, leaveSearch, sendMessage],
   );
 
   const handleAgentLogin = useCallback(async () => {
@@ -706,12 +720,12 @@ export default function App() {
     rooms,
     currentRoomId,
     onSelectRoom: (id: string) => {
-      setSearchOpen(false);
+      leaveSearch();
       setLoopsOpen(false);
       handleSelectRoom(id);
     },
     onNewChat: () => {
-      setSearchOpen(false);
+      leaveSearch();
       setLoopsOpen(false);
       handleNewChat();
     },
@@ -755,7 +769,7 @@ export default function App() {
           }
           onOpenNav={() => setDrawerOpen(true)}
           onNewChat={() => {
-            setSearchOpen(false);
+            leaveSearch();
             setLoopsOpen(false);
             handleNewChat();
           }}
@@ -796,7 +810,12 @@ export default function App() {
             onOpenTimeline={handleOpenTimeline}
           />
         ) : searchOpen ? (
-          <CampusSearchView onAskAgent={handleAskFromSearch} />
+          <CampusSearchView
+            activeQuery={searchQuery}
+            onSubmitQuery={submitSearch}
+            onResetToHome={resetSearchHome}
+            onAskAgent={handleAskFromSearch}
+          />
         ) : (
         <>
         <div
