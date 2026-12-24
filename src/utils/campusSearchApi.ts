@@ -21,6 +21,7 @@ export interface CampusSearchResult {
 export interface CampusSearchResponse {
   query: string;
   site_hint: string | null;
+  highlight_terms: string[];
   count: number;
   took_ms: number;
   degraded_keyword_only: boolean;
@@ -69,6 +70,7 @@ export async function searchCampusWeb(
     return {
       query: "",
       site_hint: options.site ?? null,
+      highlight_terms: [],
       count: 0,
       took_ms: 0,
       degraded_keyword_only: false,
@@ -90,9 +92,13 @@ export async function searchCampusWeb(
   }
   const data = await resp.json();
   const results = Array.isArray(data?.results) ? data.results.map(normalizeResult) : [];
+  const highlightTerms = Array.isArray(data?.highlight_terms)
+    ? data.highlight_terms.filter((t: any): t is string => typeof t === "string" && t.trim().length >= 2)
+    : [];
   return {
     query: String(data?.query ?? trimmed),
     site_hint: typeof data?.site_hint === "string" ? data.site_hint : null,
+    highlight_terms: highlightTerms,
     count: typeof data?.count === "number" ? data.count : results.length,
     took_ms: typeof data?.took_ms === "number" ? data.took_ms : 0,
     degraded_keyword_only: Boolean(data?.degraded_keyword_only),

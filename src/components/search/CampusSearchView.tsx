@@ -31,6 +31,31 @@ function formatDisplayPath(url: string): string {
   }
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderHighlighted(text: string, terms: string[]): React.ReactNode {
+  const unique = Array.from(new Set(terms.map((t) => t.trim()).filter((t) => t.length >= 2)));
+  if (!text || unique.length === 0) return text;
+  const pattern = unique
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+  if (!pattern) return text;
+  const regex = new RegExp(`(${pattern})`, "gi");
+  const lowerSet = new Set(unique.map((t) => t.toLowerCase()));
+  return text.split(regex).map((part, idx) =>
+    lowerSet.has(part.toLowerCase()) ? (
+      <mark key={idx} className="rounded bg-primary-container/70 px-0.5 text-on-primary-container">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    ),
+  );
+}
+
 export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }) => {
   const [input, setInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
@@ -287,11 +312,11 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({ onAskAgent }
                     rel="noopener noreferrer"
                     className="mt-1 block break-words text-title-md font-medium text-primary hover:underline"
                   >
-                    {item.title}
+                    {renderHighlighted(item.title, response.highlight_terms)}
                   </a>
                   {item.snippet && (
                     <p className="mt-1 line-clamp-2 break-words text-body-md text-on-surface-variant">
-                      {item.snippet}
+                      {renderHighlighted(item.snippet, response.highlight_terms)}
                     </p>
                   )}
                   <div className="mt-2 flex items-center gap-4 text-body-sm">
