@@ -400,15 +400,16 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     >
       {message.isProactive && (
         <div className="mb-2 inline-flex items-center rounded-full bg-primary-container px-2.5 py-0.5 text-label-md text-on-primary-container">
-          {message.sourceType === "MORNING_BRIEF"
-            ? "데일리 브리핑"
-            : message.sourceType === "NOTICE_ALERT"
-              ? "맞춤 공지"
-              : message.sourceType === "RECIPE"
-                ? "맞춤 알림"
-                : message.sourceType === "ONBOARDING"
-                  ? "활용법"
-                  : "먼저 챙겨드렸어요"}
+          {({
+            MORNING_BRIEF: "데일리 브리핑",
+            NOTICE_ALERT: "맞춤 공지",
+            NOTICE_UPDATE: "일정 변경",
+            RESULT_ALERT: "결과 발표",
+            DEADLINE_REMIND: "마감 임박",
+            RECIPE: "맞춤 알림",
+            TIP: "활용법",
+            ONBOARDING: "활용법",
+          } as Record<string, string>)[message.sourceType || ""] || "먼저 챙겨드렸어요"}
         </div>
       )}
       <WorkTrace message={message} answering={Boolean(cleanContent)} />

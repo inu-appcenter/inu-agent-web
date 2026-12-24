@@ -28,6 +28,7 @@ export interface AgentUserProfile {
   quietEnd: string;
   maxDailyProactive: number;
   autonomyLevel?: AutonomyLevel;
+  campusSnapshotOptIn?: boolean;
   department: string | null;
   admissionYear: number | null;
   interestTags: string[];
@@ -52,8 +53,19 @@ export interface AgentMemoryItem {
   id: number;
   factText: string;
   category: string;
+  source?: string;
+  memoryType?: string;
   expiresAt: string | null;
   createdAt: string | null;
+}
+
+export interface AgentCampusSnapshot {
+  timetable: Record<string, unknown>[];
+  lmsTasks: Record<string, unknown>[];
+  libraryLoans: Record<string, unknown>[];
+  timetableSyncedAt: string | null;
+  tasksSyncedAt: string | null;
+  updatedAt: string | null;
 }
 
 export class MeApiError extends Error {
@@ -169,6 +181,10 @@ export const meApi = (coreUrl: string, externalToken: () => string) => ({
       "/onboarding-preview",
       { method: "POST" },
     ),
+  getCampusSnapshot: async () =>
+    (await request<{ snapshot: AgentCampusSnapshot | null }>(coreUrl, externalToken, "/campus-snapshot")).snapshot,
+  deleteCampusSnapshot: () =>
+    request<{ ok: boolean }>(coreUrl, externalToken, "/campus-snapshot", { method: "DELETE" }),
   deleteAccount: async () => {
     const out = await request<{ ok: boolean }>(coreUrl, externalToken, "", { method: "DELETE" });
     clearAgentToken();
