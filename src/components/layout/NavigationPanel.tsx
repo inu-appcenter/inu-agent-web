@@ -37,6 +37,8 @@ interface NavigationPanelProps {
   onOpenSettings: () => void;
   onOpenTimeline?: () => void;
   isTimelineActive?: boolean;
+  onOpenSearch?: () => void;
+  isSearchActive?: boolean;
   unreadProactiveCount?: number;
 }
 
@@ -82,6 +84,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
   onOpenSettings,
   onOpenTimeline,
   isTimelineActive = false,
+  onOpenSearch,
+  isSearchActive = false,
   unreadProactiveCount = 0,
 }) => {
   const panelRef = useRef<HTMLElement>(null);
@@ -136,6 +140,22 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
                 className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary"
               />
             )}
+          </button>
+        )}
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="통합 검색"
+            title="통합 검색"
+            className={cn(
+              "state-layer flex h-12 w-12 items-center justify-center rounded-shape-lg transition-colors",
+              isSearchActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface-variant",
+            )}
+          >
+            <Search className="h-5 w-5" />
           </button>
         )}
         <button
@@ -198,6 +218,8 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
           onOpenSettings={onOpenSettings}
           onOpenTimeline={onOpenTimeline}
           isTimelineActive={isTimelineActive}
+          onOpenSearch={onOpenSearch}
+          isSearchActive={isSearchActive}
           unreadProactiveCount={unreadProactiveCount}
         />
       </nav>
@@ -220,6 +242,8 @@ const PanelContents: React.FC<
   onOpenSettings,
   onOpenTimeline,
   isTimelineActive = false,
+  onOpenSearch,
+  isSearchActive = false,
   unreadProactiveCount = 0,
 }) => {
   const [query, setQuery] = useState("");
@@ -272,6 +296,21 @@ const PanelContents: React.FC<
                 {unreadProactiveCount > 99 ? "99+" : unreadProactiveCount}
               </span>
             )}
+          </button>
+        )}
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className={cn(
+              "state-layer flex h-12 w-full items-center gap-3 rounded-shape-lg px-4 text-label-lg transition-colors",
+              isSearchActive
+                ? "bg-secondary-container text-on-secondary-container"
+                : "text-on-surface hover:bg-surface-container-high/60",
+            )}
+          >
+            <Search className="h-5 w-5 shrink-0" />
+            <span className="flex-1 text-left truncate">통합 검색</span>
           </button>
         )}
         <button

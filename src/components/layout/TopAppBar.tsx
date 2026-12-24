@@ -1,5 +1,5 @@
 import React from "react";
-import { Link2, Menu as MenuIcon, Puzzle, SquarePen, X } from "lucide-react";
+import { Link2, Menu as MenuIcon, Puzzle, Search, SquarePen, X } from "lucide-react";
 import type { ExtensionSessionState } from "../../hooks/useExtensionSession";
 import type { WindowClass } from "../../hooks/useWindowClass";
 import { IconButton } from "../m3/IconButton";
@@ -27,6 +27,7 @@ interface TopAppBarProps {
   onOpenNav: () => void;
   onNewChat: () => void;
   onOpenSettings: () => void;
+  onOpenSearch?: () => void;
   portal?: PortalSessionControl;
   /** @deprecated portal 사용 권장 */
   extension?: ExtensionSessionState & { openAuthModal: () => Promise<unknown> };
@@ -50,6 +51,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
   onOpenNav,
   onNewChat,
   onOpenSettings,
+  onOpenSearch,
   portal,
   extension,
   onCloseFloating,
@@ -86,8 +88,13 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
             </h1>
           )}
           <div className="flex-1" />
-          {(chip || onCloseFloating) && (
+          {(chip || onOpenSearch || onCloseFloating) && (
             <div className="surface-float pointer-events-auto flex items-center gap-1 rounded-full p-1 shadow-elev-1">
+              {onOpenSearch && (
+                <IconButton label="통합 검색" size="sm" onClick={onOpenSearch}>
+                  <Search className="h-5 w-5" />
+                </IconButton>
+              )}
               {chip}
               {onCloseFloating && (
                 <IconButton label="닫기" size="sm" onClick={onCloseFloating}>
@@ -112,6 +119,11 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
               </>
             )}
           </div>
+          {onOpenSearch && (
+            <IconButton label="통합 검색" onClick={onOpenSearch}>
+              <Search className="h-5 w-5" />
+            </IconButton>
+          )}
           {chip}
           {title && (
             <IconButton label="새 대화" onClick={onNewChat}>

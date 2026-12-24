@@ -13,6 +13,7 @@ import { SettingsDialog } from "./components/layout/SettingsDialog";
 import { AgentOnboardingDialog } from "./components/onboarding/AgentOnboardingDialog";
 import { AgentEmptyState } from "./components/agent/AgentEmptyState";
 import { HomeScreen } from "./components/home/HomeScreen";
+import { CampusSearchView } from "./components/search/CampusSearchView";
 import { MessageBubble } from "./components/chat/MessageBubble";
 import { ChatInput } from "./components/chat/ChatInput";
 import { FloatingOverlayView } from "./components/floating/FloatingOverlayView";
@@ -90,6 +91,7 @@ export default function App() {
   const [navCollapsed, setNavCollapsed] = useState(readNavCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
@@ -108,10 +110,12 @@ export default function App() {
   const isModalNav = windowClass !== "expanded";
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   // 드로어와 설정은 history 한 칸씩. 안드로이드 뒤로가기로 닫힌다.
   useHistoryLayer(isModalNav && drawerOpen, closeDrawer, "drawer");
   useHistoryLayer(settingsOpen, closeSettings, "settings");
+  useHistoryLayer(searchOpen, closeSearch, "campus-search");
 
   // 화면이 넓어져 드로어가 고정 패널이 되면 모달 상태를 정리한다
   useEffect(() => {
@@ -507,9 +511,24 @@ export default function App() {
   }, []);
 
   const handleOpenTimeline = useCallback(() => {
+    setSearchOpen(false);
     openAgentTimeline();
     setDrawerOpen(false);
   }, [openAgentTimeline]);
+
+  const handleOpenSearch = useCallback(() => {
+    setSearchOpen(true);
+    setDrawerOpen(false);
+  }, []);
+
+  const handleAskFromSearch = useCallback(
+    (prompt: string) => {
+      setSearchOpen(false);
+      createNewRoom();
+      void sendMessage(prompt);
+    },
+    [createNewRoom, sendMessage],
+  );
 
   const handleAgentLogin = useCallback(async () => {
     if (loginBusy) return;
@@ -558,13 +577,21 @@ export default function App() {
   const navProps = {
     rooms,
     currentRoomId,
-    onSelectRoom: handleSelectRoom,
-    onNewChat: handleNewChat,
+    onSelectRoom: (id: string) => {
+      setSearchOpen(false);
+      handleSelectRoom(id);
+    },
+    onNewChat: () => {
+      setSearchOpen(false);
+      handleNewChat();
+    },
     onDeleteRoom: handleDeleteRoom,
     onRenameRoom: updateRoomTitle,
     onOpenSettings: openSettings,
     onOpenTimeline: handleOpenTimeline,
-    isTimelineActive,
+    isTimelineActive: !searchOpen && isTimelineActive,
+    onOpenSearch: handleOpenSearch,
+    isSearchActive: searchOpen,
     unreadProactiveCount,
   };
 
@@ -583,10 +610,22 @@ export default function App() {
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopAppBar
           windowClass={windowClass}
-          title={isTimelineActive ? "에이전트" : hasMessages ? currentRoom.title || "새 대화" : null}
+          title={
+            searchOpen
+              ? "통합 검색"
+              : isTimelineActive
+                ? "에이전트"
+                : hasMessages
+                  ? currentRoom.title || "새 대화"
+                  : null
+          }
           onOpenNav={() => setDrawerOpen(true)}
-          onNewChat={handleNewChat}
+          onNewChat={() => {
+            setSearchOpen(false);
+            handleNewChat();
+          }}
           onOpenSettings={openSettings}
+          onOpenSearch={handleOpenSearch}
           portal={portalSession}
           onCloseFloating={
             isFloatingMode
@@ -614,6 +653,10 @@ export default function App() {
           </div>
         )}
 
+        {searchOpen ? (
+          <CampusSearchView onAskAgent={handleAskFromSearch} />
+        ) : (
+        <>
         <div
           ref={chatAreaRef}
           data-scroll-root
@@ -744,6 +787,8 @@ export default function App() {
           draft={inputDraft}
           onLogoClick={isFloatingMode ? () => setAiState(aiState === "expanded" ? "answering" : "expanded") : undefined}
         />
+        </>
+        )}
       </main>
 
       <SettingsDialog
