@@ -25,10 +25,105 @@ let memorySourceKey = "";
 let memoryStandalone = false;
 let inFlightExchange: Promise<string | null> | null = null;
 
+interface NativeRefreshState {
+  failedToken: string;
+  promise: Promise<string | null>;
+  resolve: (token: string | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const NATIVE_REFRESH_FAIL_COOLDOWN_MS = 1500;
+let inFlightNativeRefresh: NativeRefreshState | null = null;
+let lastNativeRefreshFailedToken = "";
+let lastNativeRefreshFailedAt = 0;
+
+interface NativeBridgeWindow {
+  ReactNativeWebView?: { postMessage: (msg: string) => void };
+}
+
+export function hasStandaloneNativeBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  const inIframe = Boolean(window.parent && window.parent !== window);
+  if (inIframe) return false;
+  const bridge = (window as unknown as NativeBridgeWindow).ReactNativeWebView;
+  return Boolean(bridge && typeof bridge.postMessage === "function");
+}
+
+function finishNativeRefresh(token: string | null, failed = false): void {
+  const pending = inFlightNativeRefresh;
+  if (!pending) {
+    if (failed) {
+      lastNativeRefreshFailedAt = Date.now();
+    }
+    return;
+  }
+  inFlightNativeRefresh = null;
+  clearTimeout(pending.timer);
+  if (token) {
+    lastNativeRefreshFailedToken = "";
+    lastNativeRefreshFailedAt = 0;
+    pending.resolve(token);
+  } else {
+    lastNativeRefreshFailedToken = pending.failedToken;
+    lastNativeRefreshFailedAt = Date.now();
+    pending.resolve(null);
+  }
+}
+
+export function notifyNativeTokenRefreshFailed(): void {
+  finishNativeRefresh(null, true);
+}
+
+export function requestNativeTokenRefresh(failedToken = "", timeoutMs = 10_000): Promise<string | null> {
+  if (!hasStandaloneNativeBridge()) {
+    return Promise.resolve(null);
+  }
+  const current = getAgentToken();
+  if (current && current !== failedToken) {
+    return Promise.resolve(current);
+  }
+  if (inFlightNativeRefresh) {
+    return inFlightNativeRefresh.promise;
+  }
+  if (
+    lastNativeRefreshFailedAt > 0 &&
+    lastNativeRefreshFailedToken === failedToken &&
+    Date.now() - lastNativeRefreshFailedAt < NATIVE_REFRESH_FAIL_COOLDOWN_MS
+  ) {
+    return Promise.resolve(null);
+  }
+
+  let resolveFn!: (token: string | null) => void;
+  const promise = new Promise<string | null>((resolve) => {
+    resolveFn = resolve;
+  });
+  const timer = setTimeout(() => {
+    finishNativeRefresh(null, true);
+  }, Math.max(500, timeoutMs));
+
+  inFlightNativeRefresh = {
+    failedToken,
+    promise,
+    resolve: resolveFn,
+    timer,
+  };
+
+  try {
+    (window as unknown as NativeBridgeWindow).ReactNativeWebView!.postMessage(
+      JSON.stringify({ type: "TOKEN_EXPIRED" }),
+    );
+  } catch {
+    finishNativeRefresh(null, true);
+  }
+  return promise;
+}
+
 export function setDirectAgentToken(accessToken: string, expiresInSec = 1800): void {
   const clean = (accessToken || "").replace(/^Bearer\s+/i, "").trim();
   if (!clean) return;
-  const ttlMs = Math.max(60, Number(expiresInSec || 1800)) * 1000;
+  const parsedSec =
+    typeof expiresInSec === "number" && Number.isFinite(expiresInSec) ? expiresInSec : 1800;
+  const ttlMs = parsedSec <= 0 ? 0 : parsedSec * 1000;
   memoryToken = clean;
   memoryExpiresAt = Date.now() + ttlMs;
   memorySourceKey = "DIRECT:AGENT_APP";
@@ -37,6 +132,9 @@ export function setDirectAgentToken(accessToken: string, expiresInSec = 1800): v
   writeSession(SESSION_EXP_KEY, String(memoryExpiresAt));
   writeSession(SESSION_SRC_KEY, memorySourceKey);
   writeSession(SESSION_STANDALONE_KEY, "1");
+  if (ttlMs > 0) {
+    finishNativeRefresh(clean);
+  }
 }
 
 export function isStandaloneAppMode(): boolean {

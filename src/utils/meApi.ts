@@ -1,7 +1,14 @@
 /**
  * inu-agent-core /api/v1/me/* API 클라이언트 (영속 대화 · 읽음 · 피드백 · 프로필 · 장기 기억 · 탈퇴).
  */
-import { clearAgentToken, exchangeAgentToken, getAgentAuthHeaders, getAgentToken } from "./agentAuth";
+import {
+  clearAgentToken,
+  exchangeAgentToken,
+  getAgentAuthHeaders,
+  getAgentToken,
+  hasStandaloneNativeBridge,
+  requestNativeTokenRefresh,
+} from "./agentAuth";
 
 export type MessageFeedbackType = "HELPFUL" | "DISMISSED" | "MUTE_TOPIC";
 
@@ -78,7 +85,13 @@ async function ensureToken(coreUrl: string, externalToken: () => string): Promis
   const existing = getAgentToken();
   if (existing) return existing;
   const ext = externalToken();
-  if (!ext) throw new MeApiError(401);
+  if (!ext) {
+    if (hasStandaloneNativeBridge()) {
+      const refreshed = await requestNativeTokenRefresh("");
+      if (refreshed) return refreshed;
+    }
+    throw new MeApiError(401);
+  }
   const exchanged = await exchangeAgentToken(coreUrl, ext);
   if (!exchanged) throw new MeApiError(401);
   return exchanged;
@@ -91,7 +104,7 @@ async function request<T>(
   init: RequestInit = {},
   retried = false,
 ): Promise<T> {
-  await ensureToken(coreUrl, externalToken);
+  const usedToken = await ensureToken(coreUrl, externalToken);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...getAgentAuthHeaders(),
@@ -105,13 +118,19 @@ async function request<T>(
       if (refreshed) {
         return request<T>(coreUrl, externalToken, path, init, true);
       }
-    } else if (typeof window !== "undefined" && (window as unknown as { ReactNativeWebView?: { postMessage: (msg: string) => void } }).ReactNativeWebView) {
-      // 단독 앱 모드: 앱에 Refresh Token 재발급 요청
-      (window as unknown as { ReactNativeWebView: { postMessage: (msg: string) => void } }).ReactNativeWebView.postMessage(
-        JSON.stringify({ type: "TOKEN_EXPIRED" }),
-      );
+      clearAgentToken();
+    } else if (hasStandaloneNativeBridge()) {
+      // 단독 앱 모드: 동시 401을 1회 요청으로 병합해 앱에 Refresh Token 재발급을 요청하고 재시도
+      const refreshed = await requestNativeTokenRefresh(usedToken);
+      if (refreshed) {
+        return request<T>(coreUrl, externalToken, path, init, true);
+      }
+      if (getAgentToken() === usedToken) {
+        clearAgentToken();
+      }
+    } else {
+      clearAgentToken();
     }
-    clearAgentToken();
   }
   if (!res.ok) throw new MeApiError(res.status);
   return (await res.json()) as T;

@@ -29,7 +29,12 @@ export class JobsError extends Error {
   }
 }
 
-import { getAgentAuthHeaders, getAgentToken } from "./agentAuth";
+import {
+  getAgentAuthHeaders,
+  getAgentToken,
+  hasStandaloneNativeBridge,
+  requestNativeTokenRefresh,
+} from "./agentAuth";
 
 function headers(token: string): Record<string, string> {
   const out: Record<string, string> = { ...getAgentAuthHeaders() };
@@ -41,9 +46,30 @@ function headers(token: string): Record<string, string> {
   return out;
 }
 
-async function call<T>(coreUrl: string, token: string, path: string, init: RequestInit = {}): Promise<T> {
-  if (!token && !getAgentToken()) throw new JobsError(401);
+async function call<T>(
+  coreUrl: string,
+  token: string,
+  path: string,
+  init: RequestInit = {},
+  retried = false,
+): Promise<T> {
+  let usedToken = getAgentToken();
+  if (!token && !usedToken) {
+    if (hasStandaloneNativeBridge()) {
+      const refreshed = await requestNativeTokenRefresh("");
+      if (refreshed) {
+        usedToken = refreshed;
+      }
+    }
+    if (!usedToken) throw new JobsError(401);
+  }
   const res = await fetch(`${coreUrl}/api/v1/agent/jobs${path}`, { ...init, headers: headers(token) });
+  if (res.status === 401 && !retried && !token && hasStandaloneNativeBridge()) {
+    const refreshed = await requestNativeTokenRefresh(usedToken);
+    if (refreshed) {
+      return call<T>(coreUrl, token, path, init, true);
+    }
+  }
   if (!res.ok) throw new JobsError(res.status);
   return (await res.json()) as T;
 }
