@@ -27,7 +27,10 @@ import {
   exchangeAgentToken,
   getAgentAuthHeaders,
   getAgentToken,
+  hasStandaloneNativeBridge,
   isStandaloneAppMode,
+  notifyNativeTokenRefreshFailed,
+  requestNativeTokenRefresh,
   setDirectAgentToken,
 } from "../utils/agentAuth";
 import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
@@ -687,6 +690,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
   // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 프로필·타임라인 동기화
   const serverSyncedRef = useRef<boolean>(false);
+  const lastSyncedUserIdRef = useRef<string | null>(null);
   const reloadAgentProfile = useCallback(async (): Promise<AgentUserProfile | null> => {
     serverSyncedRef.current = false;
     const extToken = resolveAuthToken();
@@ -786,6 +790,11 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     const onMessage = (ev: MessageEvent) => {
       const data = ev.data;
       if (!data || typeof data !== "object") return;
+      // 단독 앱(inu-agent-app) WebView 토큰 갱신 일시 실패 알림 수신
+      if (data.type === "AGENT_SESSION_REFRESH_FAILED" && ev.origin === window.location.origin) {
+        notifyNativeTokenRefreshFailed();
+        return;
+      }
       // 단독 앱(inu-agent-app) WebView가 주입하는 자체 세션 JWT 수신 (same-origin 검증)
       if (
         data.type === "AGENT_SESSION_TOKEN" &&
@@ -815,11 +824,21 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         };
         clientContextRef.current = nextCtx;
         setClientContext(nextCtx);
-        serverSyncedRef.current = true;
-        void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
-          if (prof) setAgentProfile(prof);
-          setAgentProfileLoaded(true);
-        });
+        const incomingUserId =
+          typeof data.userId === "string" && data.userId.trim() ? data.userId.trim() : null;
+        const shouldSyncInitial =
+          !serverSyncedRef.current ||
+          (incomingUserId !== null && lastSyncedUserIdRef.current !== incomingUserId);
+        if (shouldSyncInitial) {
+          serverSyncedRef.current = true;
+          if (incomingUserId) {
+            lastSyncedUserIdRef.current = incomingUserId;
+          }
+          void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
+            if (prof) setAgentProfile(prof);
+            setAgentProfileLoaded(true);
+          });
+        }
         return;
       }
       if (!isTrustedMessage(ev)) return;
@@ -2073,6 +2092,13 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       abortControllerRef.current = controller;
 
       const authToken = resolveAuthToken();
+      let usedAgentToken = getAgentToken();
+      if (!authToken && !usedAgentToken && isStandaloneAppMode() && hasStandaloneNativeBridge()) {
+        const refreshed = await requestNativeTokenRefresh("");
+        if (refreshed) {
+          usedAgentToken = refreshed;
+        }
+      }
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -2168,12 +2194,28 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       }
 
       try {
-        const response = await fetch(streamUrl, {
+        let response = await fetch(streamUrl, {
           method: "POST",
           headers,
           body: JSON.stringify(streamBody),
           signal: controller.signal,
         });
+
+        if (response.status === 401 && !authToken && hasStandaloneNativeBridge()) {
+          const refreshed = await requestNativeTokenRefresh(usedAgentToken);
+          if (refreshed) {
+            usedAgentToken = refreshed;
+            response = await fetch(streamUrl, {
+              method: "POST",
+              headers: {
+                ...headers,
+                ...getAgentAuthHeaders(),
+              },
+              body: JSON.stringify(streamBody),
+              signal: controller.signal,
+            });
+          }
+        }
 
         if (!response.ok || !response.body) {
           throw new Error(`서버 응답 오류 (${response.status})`);
