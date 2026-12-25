@@ -1,18 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight } from "lucide-react";
 import { IconButton } from "../m3/IconButton";
 import { cn } from "../m3/cn";
 import type { AgentUserProfile } from "../../utils/meApi";
 import {
   CAPABILITIES,
   CATEGORIES,
-  MULTI_TURN_SCENARIOS,
+  LEGACY_GUIDE_CATEGORY_MAP,
   REQUIREMENT_LABEL,
-  REQUIREMENT_NOTE,
   suggestedPrompts,
-  type Capability,
   type CategoryId,
-  type MultiTurnScenario,
 } from "./capabilities";
 
 interface HomeScreenProps {
@@ -28,17 +25,15 @@ interface HomeScreenProps {
   unreadProactiveCount?: number;
 }
 
-type GuideTab = "all" | CategoryId | "multiturn";
-
 const GUIDE_PARAM = "guide";
 
-const GUIDE_TABS: { id: GuideTab; label: string }[] = [
-  { id: "all", label: "전체" },
-  ...CATEGORIES.map((c) => ({ id: c.id as GuideTab, label: c.label })),
-  { id: "multiturn", label: "이어서 묻기" },
-];
+function resolveInitialCategory(route: string): CategoryId {
+  if (CATEGORIES.some((c) => c.id === route)) return route as CategoryId;
+  if (route in LEGACY_GUIDE_CATEGORY_MAP) return LEGACY_GUIDE_CATEGORY_MAP[route];
+  return "proactive";
+}
 
-/** 안내 화면 위치를 URL(?guide=, ?guide=<id>)에 둔다. 뒤로가기와 새로고침이 그대로 동작한다. */
+/** 안내 화면 위치를 URL(?guide=1)에 둔다. 뒤로가기와 새로고침이 그대로 동작한다. */
 function useGuideRoute() {
   const read = () => new URLSearchParams(window.location.search).get(GUIDE_PARAM);
   const [route, setRoute] = useState<string | null>(read);
@@ -61,7 +56,7 @@ function useGuideRoute() {
     setRoute(next);
   }, []);
 
-  /** 화면 안의 "뒤로": 이 화면이 쌓은 칸이면 history를 되돌리고, 링크로 바로 들어왔으면 위 단계로 바꾼다 */
+  /** 화면 안의 "뒤로": 이 화면이 쌓은 칸이면 history를 되돌리고, 링크로 바로 들어왔으면 홈으로 바꾼다 */
   const back = useCallback((parent: string | null) => {
     if ((window.history.state as { guidePushed?: boolean } | null)?.guidePushed) {
       window.history.back();
@@ -74,7 +69,7 @@ function useGuideRoute() {
   return { route, go, back };
 }
 
-/** 빈 대화일 때 보이는 홈. 간결한 인사와 빠른 질문, 전체 기능 안내로 이어진다. */
+/** 빈 대화일 때 보이는 홈. 간결한 인사와 빠른 질문, 한 화면 기능 안내로 이어진다. */
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelect,
   accountAvailable,
@@ -87,13 +82,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const { route, go, back } = useGuideRoute();
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // 안내 화면 단계를 바꾸면 맨 위에서 시작한다
+  // 안내 화면에 들어오면 맨 위에서 시작한다
   useLayoutEffect(() => {
     const scroller = rootRef.current?.closest<HTMLElement>("[data-scroll-root]");
     if (scroller) scroller.scrollTop = 0;
   }, [route]);
-
-  const capability = route && route !== "1" ? CAPABILITIES.find((c) => c.id === route) : undefined;
 
   return (
     <div ref={rootRef} className="flex w-full flex-1 flex-col">
@@ -108,10 +101,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           agentProfile={agentProfile}
           unreadProactiveCount={unreadProactiveCount}
         />
-      ) : capability ? (
-        <CapabilityDetail capability={capability} onBack={() => back("1")} onSelect={onSelect} />
       ) : (
-        <CapabilityList onBack={() => back(null)} onOpen={(id) => go(id)} onSelect={onSelect} accountAvailable={accountAvailable} />
+        <CapabilityGuide
+          initialCategory={resolveInitialCategory(route)}
+          onBack={() => back(null)}
+          onSelect={onSelect}
+          accountAvailable={accountAvailable}
+        />
       )}
     </div>
   );
@@ -244,313 +240,97 @@ const GuideHeader: React.FC<{ title: string; onBack: () => void; backLabel: stri
   </div>
 );
 
-function matchesQuery(text: string, q: string): boolean {
-  return text.toLowerCase().includes(q);
-}
-
-const CapabilityList: React.FC<{
+const CapabilityGuide: React.FC<{
+  initialCategory: CategoryId;
   onBack: () => void;
-  onOpen: (id: string) => void;
   onSelect: (prompt: string) => void;
   accountAvailable: boolean;
-}> = ({ onBack, onOpen, onSelect, accountAvailable }) => {
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<GuideTab>("all");
+}> = ({ initialCategory, onBack, onSelect, accountAvailable }) => {
+  const [category, setCategory] = useState<CategoryId>(initialCategory);
 
-  const normalizedQuery = query.trim().toLowerCase();
-  const isSearching = normalizedQuery.length > 0;
+  useEffect(() => {
+    setCategory(initialCategory);
+  }, [initialCategory]);
 
-  const matchingCapabilities = useMemo(() => {
-    return CAPABILITIES.filter((c) => {
-      if (!isSearching && tab !== "all" && tab !== "multiturn" && c.category !== tab) return false;
-      if (!normalizedQuery) return true;
-      return (
-        matchesQuery(c.title, normalizedQuery) ||
-        matchesQuery(c.summary, normalizedQuery) ||
-        c.searchKeywords.some((k) => matchesQuery(k, normalizedQuery)) ||
-        c.examples.some(
-          (ex) => matchesQuery(ex.prompt, normalizedQuery) || (ex.followUp ? matchesQuery(ex.followUp, normalizedQuery) : false),
-        )
-      );
-    });
-  }, [isSearching, normalizedQuery, tab]);
-
-  const matchingScenarios = useMemo(() => {
-    return MULTI_TURN_SCENARIOS.filter((s) => {
-      if (!isSearching && tab !== "all" && tab !== "multiturn" && s.category !== tab) return false;
-      if (!normalizedQuery) return true;
-      return (
-        matchesQuery(s.title, normalizedQuery) ||
-        matchesQuery(s.summary, normalizedQuery) ||
-        s.searchKeywords.some((k) => matchesQuery(k, normalizedQuery)) ||
-        s.turns.some((t) => matchesQuery(t.prompt, normalizedQuery))
-      );
-    });
-  }, [isSearching, normalizedQuery, tab]);
-
-  const groupedCategories = useMemo(() => {
-    return CATEGORIES.map((cat) => ({
-      ...cat,
-      items: matchingCapabilities.filter((c) => c.category === cat.id),
-    })).filter((g) => g.items.length > 0);
-  }, [matchingCapabilities]);
-
-  const hasResults = matchingCapabilities.length > 0 || matchingScenarios.length > 0;
+  const items = useMemo(
+    () => CAPABILITIES.filter((c) => c.category === category),
+    [category],
+  );
 
   return (
     <div className="pb-6 pt-2">
       <GuideHeader title="할 수 있는 일" onBack={onBack} backLabel="홈으로" />
+      <p className="mt-1 px-1 text-body-md text-on-surface-variant [word-break:keep-all]">
+        질문하거나 맡길 수 있는 일이에요. 예시를 누르면 입력창에 바로 채워져요.
+      </p>
 
-      <div className="mt-2 flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-low px-4 py-2">
-        <Search className="h-[18px] w-[18px] shrink-0 text-on-surface-variant" aria-hidden />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="기능 및 질문 예시 검색"
-          placeholder="공인영어, 스터디룸, 공결, 알림 등으로 검색"
-          className="min-w-0 flex-1 bg-transparent text-body-md text-on-surface outline-none placeholder:text-on-surface-variant"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery("")}
-            aria-label="검색어 지우기"
-            className="state-layer flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
+      <div role="tablist" aria-label="분야 선택" className="mt-4 flex flex-wrap gap-2">
+        {CATEGORIES.map((opt) => {
+          const active = category === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setCategory(opt.id)}
+              className={cn(
+                "state-layer h-10 rounded-full px-4 text-label-lg transition-colors",
+                active
+                  ? "bg-primary-container text-on-primary-container"
+                  : "border border-outline-variant text-on-surface-variant",
+              )}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
       </div>
 
-      {!isSearching && (
-        <div role="tablist" aria-label="분야 선택" className="mt-3 flex flex-wrap gap-1.5">
-          {GUIDE_TABS.map((opt) => {
-            const active = tab === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(opt.id)}
-                className={cn(
-                  "state-layer h-9 rounded-full px-3.5 text-label-lg transition-colors",
-                  active
-                    ? "bg-primary-container text-on-primary-container"
-                    : "border border-outline-variant text-on-surface-variant",
-                )}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {!accountAvailable && (
-        <p className="mt-4 px-1 text-body-sm text-on-surface-variant">
-          계정 연동·앱 알림이 필요한 기능은 INTIP·유니돔 앱이나 PC Chrome 확장 프로그램에서 이용할 수 있어요.
+        <p className="mt-4 px-1 text-body-sm text-on-surface-variant [word-break:keep-all]">
+          포털 연동·앱 전용 기능은 챗불이 앱이나 포털 연동 후 이용할 수 있어요.
         </p>
       )}
 
-      {isSearching ? (
-        !hasResults ? (
-          <div className="mt-8 rounded-shape-xl bg-surface-container-low px-5 py-8 text-center">
-            <p className="text-body-lg font-semibold text-on-surface">일치하는 예시가 없어요</p>
-            <p className="mt-1 text-body-md text-on-surface-variant">
-              다른 단어로 찾아보거나, 아래 입력창에 직접 물어보셔도 괜찮아요.
-            </p>
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="state-layer mt-4 inline-flex h-10 items-center rounded-full border border-outline-variant px-4 text-label-lg text-primary"
-            >
-              검색어 지우기
-            </button>
-          </div>
-        ) : (
-          <>
-            {groupedCategories.map((group) => (
-              <section key={group.id} className="mt-6">
-                <h3 className="px-1 text-title-sm text-primary">{group.label}</h3>
-                <CapabilityGroup items={group.items} onOpen={onOpen} />
-              </section>
-            ))}
-            {matchingScenarios.length > 0 && (
-              <section className="mt-8">
-                <h3 className="px-1 text-title-sm text-primary">이어서 묻는 활용 흐름</h3>
-                <ScenarioList items={matchingScenarios} onSelect={onSelect} />
-              </section>
-            )}
-          </>
-        )
-      ) : tab === "multiturn" ? (
-        <section className="mt-6">
-          <p className="px-1 text-body-md text-on-surface-variant">
-            첫 질문을 입력창에 넣은 뒤, 답변을 보고 다음 질문으로 이어갈 수 있어요.
-          </p>
-          <ScenarioList items={MULTI_TURN_SCENARIOS} onSelect={onSelect} />
-        </section>
-      ) : (
-        <>
-          {groupedCategories.map((group) => (
-            <section key={group.id} className="mt-6">
-              <h3 className="px-1 text-title-sm text-primary">{group.label}</h3>
-              <CapabilityGroup items={group.items} onOpen={onOpen} />
-            </section>
-          ))}
-
-          {tab === "all" && (
-            <div className="mt-8">
-              <button
-                type="button"
-                onClick={() => setTab("multiturn")}
-                className="state-layer flex w-full items-center justify-between rounded-shape-xl bg-surface-container-low px-4 py-3.5 text-left"
-              >
-                <span>
-                  <span className="block text-body-lg font-semibold text-on-surface">이어서 묻는 활용 흐름</span>
-                  <span className="block text-body-md text-on-surface-variant">
-                    여러 단계로 이어서 물어보는 {MULTI_TURN_SCENARIOS.length}가지 예시 보기
-                  </span>
+      <div role="tabpanel" className="mt-4 flex flex-col gap-3">
+        {items.map((c) => (
+          <section key={c.id} className="rounded-shape-xl bg-surface-container-low p-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="text-title-md font-semibold text-on-surface [word-break:keep-all]">
+                {c.title}
+              </h3>
+              {c.requires !== "none" && (
+                <span className="shrink-0 text-label-md text-on-surface-variant">
+                  {REQUIREMENT_LABEL[c.requires]}
                 </span>
-                <ChevronRight className="h-5 w-5 shrink-0 text-on-surface-variant" aria-hidden />
-              </button>
+              )}
             </div>
-          )}
-
-          {tab !== "all" && matchingScenarios.length > 0 && (
-            <section className="mt-8">
-              <h3 className="px-1 text-title-sm text-primary">이 분야에서 이어서 묻기</h3>
-              <ScenarioList items={matchingScenarios} onSelect={onSelect} />
-            </section>
-          )}
-        </>
-      )}
-    </div>
-  );
-};
-
-const ScenarioList: React.FC<{
-  items: MultiTurnScenario[];
-  onSelect: (prompt: string) => void;
-}> = ({ items, onSelect }) => (
-  <ul className="mt-3 overflow-hidden rounded-shape-xl bg-surface-container-low">
-    {items.map((s, idx) => (
-      <li key={s.id} className={cn(idx > 0 && "border-t border-outline-variant/60", "px-4 py-4")}>
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-body-lg font-semibold text-on-surface">{s.title}</span>
-          {(s.requires !== "none" || s.requiresConfirmation) && (
-            <span className="shrink-0 text-body-sm text-on-surface-variant">
-              {s.requiresConfirmation ? "승인 후 실행" : REQUIREMENT_LABEL[s.requires]}
-            </span>
-          )}
-        </div>
-        <p className="mt-1 text-body-md text-on-surface-variant">{s.summary}</p>
-        <ol className="mt-2.5 flex flex-col gap-1 text-body-md text-on-surface">
-          {s.turns.map((turn, tIdx) => (
-            <li key={turn.prompt}>
-              <span className="mr-1.5 text-on-surface-variant">{tIdx + 1}.</span>
-              {turn.prompt}
-            </li>
-          ))}
-        </ol>
-        <button
-          type="button"
-          onClick={() => onSelect(s.turns[0].prompt)}
-          className="state-layer -ml-2 mt-2 inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-label-lg text-primary"
-        >
-          <span>첫 질문 입력창에 넣기</span>
-          <ArrowUpRight className="h-4 w-4" aria-hidden />
-        </button>
-      </li>
-    ))}
-  </ul>
-);
-
-const CapabilityGroup: React.FC<{ items: Capability[]; onOpen: (id: string) => void }> = ({ items, onOpen }) => (
-  <ul className="mt-2.5 overflow-hidden rounded-shape-xl bg-surface-container-low">
-    {items.map((c, i) => (
-      <li key={c.id} className={cn(i > 0 && "border-t border-outline-variant/60")}>
-        <button
-          type="button"
-          onClick={() => onOpen(c.id)}
-          className="state-layer flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-body-lg font-semibold text-on-surface">{c.title}</span>
-            <span className="mt-0.5 block text-body-md text-on-surface-variant">{c.summary}</span>
-          </span>
-          {c.requires !== "none" && (
-            <span className="shrink-0 text-body-sm text-on-surface-variant">{REQUIREMENT_LABEL[c.requires]}</span>
-          )}
-          <ChevronRight className="h-5 w-5 shrink-0 text-on-surface-variant" aria-hidden />
-        </button>
-      </li>
-    ))}
-  </ul>
-);
-
-const CapabilityDetail: React.FC<{
-  capability: Capability;
-  onBack: () => void;
-  onSelect: (p: string) => void;
-}> = ({ capability: c, onBack, onSelect }) => {
-  const relatedScenarios = useMemo(
-    () => MULTI_TURN_SCENARIOS.filter((s) => s.capabilityIds.includes(c.id)),
-    [c.id],
-  );
-
-  return (
-    <div className="pb-6 pt-2">
-      <GuideHeader title={c.title} onBack={onBack} backLabel="할 수 있는 일 목록으로" />
-      <p className="mt-2 px-1 text-body-lg text-on-surface-variant">{c.summary}</p>
-      {c.requires !== "none" && (
-        <p className="mt-4 rounded-shape-lg bg-secondary-container px-4 py-3 text-body-md text-on-secondary-container">
-          {REQUIREMENT_NOTE[c.requires]}
-        </p>
-      )}
-
-      <h3 className="mt-6 px-1 text-title-sm text-primary">이렇게 물어보세요</h3>
-      <ul className="mt-3 flex flex-col gap-2">
-        {c.examples.map((ex) => (
-          <li key={ex.prompt}>
-            <button
-              type="button"
-              onClick={() => onSelect(ex.prompt)}
-              className="state-layer flex min-h-14 w-full items-center gap-3 rounded-shape-lg border border-outline-variant px-4 py-3 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-body-lg text-on-surface">{ex.prompt}</span>
-                {(ex.followUp || ex.requiresConfirmation) && (
-                  <span className="mt-1 block text-body-sm text-on-surface-variant">
-                    {ex.requiresConfirmation && "승인 후 실행"}
-                    {ex.requiresConfirmation && ex.followUp && " · "}
-                    {ex.followUp && `이어서: "${ex.followUp}"`}
-                  </span>
-                )}
-              </span>
-              <ArrowUpRight className="h-5 w-5 shrink-0 text-primary" aria-label="입력창에 넣기" />
-            </button>
-          </li>
+            <p className="mt-1 text-body-md text-on-surface-variant [word-break:keep-all]">
+              {c.summary}
+            </p>
+            <ul className="mt-3 flex flex-col gap-2">
+              {c.examples.map((prompt) => (
+                <li key={prompt}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(prompt)}
+                    className="state-layer flex min-h-11 w-full items-center justify-between gap-3 rounded-shape-lg border border-outline-variant/80 bg-surface px-3.5 py-2.5 text-left transition-[transform,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.99] motion-reduce:transition-none"
+                  >
+                    <span className="min-w-0 flex-1 text-body-md text-on-surface [word-break:keep-all]">
+                      {prompt}
+                    </span>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
 
-      {relatedScenarios.length > 0 && (
-        <section className="mt-8">
-          <h3 className="px-1 text-title-sm text-primary">이어서 묻는 흐름</h3>
-          <ScenarioList items={relatedScenarios} onSelect={onSelect} />
-        </section>
-      )}
-
-      {c.limitation && (
-        <p className="mt-5 rounded-shape-lg bg-surface-container-low px-4 py-3 text-body-md text-on-surface-variant">
-          참고: {c.limitation}
-        </p>
-      )}
-
-      <p className="mt-4 px-1 text-body-md text-on-surface-variant">
-        예시를 누르면 아래 입력창에 채워져요. 날짜나 과목명을 바꿔서 보내 보세요.
+      <p className="mt-5 px-1 text-body-sm text-on-surface-variant [word-break:keep-all]">
+        예약·신청·외박처럼 실제 변경이 필요한 작업은 실행 전에 한 번 더 확인해요.
       </p>
     </div>
   );
