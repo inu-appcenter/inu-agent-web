@@ -156,7 +156,8 @@ export default function App() {
   };
 
   useLayoutEffect(() => {
-    // 대화방을 바꾸거나 처음 열 때: 마지막 질문이 화면 위쪽에 오도록 애니메이션 없이 맞춘다
+    // 대화방을 바꾸거나 처음 열 때: 에이전트 타임라인은 첫 미읽음 선톡 또는 맨 아래(최신)로 이동하고,
+    // 일반 대화방은 마지막 질문이 화면 위쪽에 오도록 애니메이션 없이 맞춘다.
     if (prevRoomIdRef.current !== currentRoomId) {
       prevRoomIdRef.current = currentRoomId;
       prevMsgLengthRef.current = currentRoom.messages.length;
@@ -165,6 +166,28 @@ export default function App() {
         if (chatAreaRef.current) chatAreaRef.current.scrollTop = 0;
         setNearBottom(true);
         return;
+      }
+
+      if (currentRoomId === AGENT_TIMELINE_ROOM_ID) {
+        const firstUnreadMsg = currentRoom.messages.find((m) => m.isProactive && !m.readAt);
+        const scrollTimelineOnEnter = () => {
+          const container = chatAreaRef.current;
+          if (!container) return;
+          if (firstUnreadMsg) {
+            const targetEl = document.getElementById(`msg-${firstUnreadMsg.id}`);
+            if (targetEl) {
+              const offset = targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+              container.scrollTop = Math.max(0, container.scrollTop + offset - 88);
+              return;
+            }
+          }
+          container.scrollTop = container.scrollHeight;
+          setNearBottom(true);
+        };
+
+        scrollTimelineOnEnter();
+        const frameId = requestAnimationFrame(scrollTimelineOnEnter);
+        return () => cancelAnimationFrame(frameId);
       }
 
       const lastUserMsg = [...currentRoom.messages].reverse().find((m) => m.role === "user");
@@ -200,6 +223,20 @@ export default function App() {
 
   const scrollToBottom = () =>
     chatAreaRef.current?.scrollTo({ top: chatAreaRef.current.scrollHeight, behavior: "smooth" });
+
+  const handleLoadOlderTimeline = useCallback(async () => {
+    const container = chatAreaRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    const prevScrollTop = container?.scrollTop ?? 0;
+    const loaded = await loadOlderTimelineMessages();
+    if (!loaded || !container) return;
+    requestAnimationFrame(() => {
+      const delta = container.scrollHeight - prevScrollHeight;
+      if (delta > 0) {
+        container.scrollTop = prevScrollTop + delta;
+      }
+    });
+  }, [loadOlderTimelineMessages]);
 
   const handleSelectRoom = (id: string) => {
     setCurrentRoomId(id);
@@ -906,7 +943,7 @@ export default function App() {
               {isTimelineActive && hasMoreTimeline && (
                 <button
                   type="button"
-                  onClick={() => void loadOlderTimelineMessages()}
+                  onClick={() => void handleLoadOlderTimeline()}
                   className="state-layer mb-4 h-9 rounded-full border border-outline-variant bg-surface-container-low px-4 text-label-md text-on-surface-variant"
                 >
                   이전 메시지 더 보기

@@ -31,6 +31,7 @@ import {
   setDirectAgentToken,
 } from "../utils/agentAuth";
 import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
+import { mergeTimelineMessages } from "../utils/timelineMerge";
 
 export const AGENT_TIMELINE_ROOM_ID = "agent-timeline";
 
@@ -559,10 +560,19 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     setRooms((prev) => {
       const existing = prev.find((r) => r.id === AGENT_TIMELINE_ROOM_ID);
       if (existing) {
-        if (existing.title === "에이전트 타임라인") {
-          return prev.map((r) => (r.id === AGENT_TIMELINE_ROOM_ID ? { ...r, title: "에이전트" } : r));
+        const nextTitle = existing.title === "에이전트 타임라인" ? "에이전트" : existing.title;
+        const sortedMessages = mergeTimelineMessages(existing.messages, []);
+        const orderChanged =
+          sortedMessages.length !== existing.messages.length ||
+          sortedMessages.some((m, i) => m.id !== existing.messages[i]?.id);
+        if (nextTitle === existing.title && !orderChanged) {
+          return prev;
         }
-        return prev;
+        return prev.map((r) =>
+          r.id === AGENT_TIMELINE_ROOM_ID
+            ? { ...r, title: nextTitle, messages: sortedMessages }
+            : r,
+        );
       }
       return [
         {
@@ -631,8 +641,10 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const syncServerTimeline = useCallback(async (beforeId?: number): Promise<boolean> => {
     try {
       const page = await me.listMessages(30, beforeId);
-      setHasMoreTimeline(Boolean(page.hasMore));
-      setTimelineCursor(page.nextCursor ?? null);
+      if (beforeId !== undefined || timelineCursor === null) {
+        setHasMoreTimeline(Boolean(page.hasMore));
+        setTimelineCursor(page.nextCursor ?? null);
+      }
       const mapped: ChatMessage[] = page.messages.map((m) => ({
         id: `srv-${m.id}`,
         serverMessageId: m.id,
@@ -655,7 +667,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
               id: AGENT_TIMELINE_ROOM_ID,
               title: "에이전트",
               createdAt: Date.now(),
-              messages: mapped,
+              messages: mergeTimelineMessages([], mapped),
             },
             ...prev,
           ];
@@ -663,19 +675,15 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
         return prev.map((r) => {
           if (r.id !== AGENT_TIMELINE_ROOM_ID) return r;
           const nextTitle = r.title === "에이전트 타임라인" ? "에이전트" : r.title;
-          const existingIds = new Set(
-            r.messages.map((msg) => msg.serverMessageId).filter((v): v is number => typeof v === "number"),
-          );
-          const missing = mapped.filter((msg) => !existingIds.has(msg.serverMessageId!));
-          if (!missing.length && nextTitle === r.title) return r;
-          return { ...r, title: nextTitle, messages: missing.length ? [...missing, ...r.messages] : r.messages };
+          const nextMessages = mergeTimelineMessages(r.messages, mapped);
+          return { ...r, title: nextTitle, messages: nextMessages };
         });
       });
       return true;
     } catch {
       return false;
     }
-  }, [me]);
+  }, [me, timelineCursor]);
 
   // 인팁 토큰이 확보되면 에이전트 자체 JWT로 자동 교환(쿠키 미사용, iframe 대응) 후 프로필·타임라인 동기화
   const serverSyncedRef = useRef<boolean>(false);
