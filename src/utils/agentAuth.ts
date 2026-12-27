@@ -1,3 +1,12 @@
+import {
+  createWebBridgeClient,
+  isExtensionAgentEnvironment,
+} from "@inu-appcenter/inu-action-core/web";
+
+const extAuthBridge = createWebBridgeClient({
+  nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
+});
+
 /**
  * 에이전트 자체 JWT 세션 관리 (iframe / iOS WKWebView 대응).
  *
@@ -49,6 +58,18 @@ export function hasStandaloneNativeBridge(): boolean {
   return Boolean(bridge && typeof bridge.postMessage === "function");
 }
 
+export function hasExtensionSessionBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  const inIframe = Boolean(window.parent && window.parent !== window);
+  if (inIframe) return false;
+  if (hasStandaloneNativeBridge()) return false;
+  return isExtensionAgentEnvironment();
+}
+
+export function hasHostSessionBridge(): boolean {
+  return hasStandaloneNativeBridge() || hasExtensionSessionBridge();
+}
+
 function finishNativeRefresh(token: string | null, failed = false): void {
   const pending = inFlightNativeRefresh;
   if (!pending) {
@@ -75,6 +96,50 @@ export function notifyNativeTokenRefreshFailed(): void {
 }
 
 export function requestNativeTokenRefresh(failedToken = "", timeoutMs = 10_000): Promise<string | null> {
+  if (hasExtensionSessionBridge()) {
+    const current = getAgentToken();
+    if (current && current !== failedToken) {
+      return Promise.resolve(current);
+    }
+    if (inFlightNativeRefresh) {
+      return inFlightNativeRefresh.promise;
+    }
+    if (
+      lastNativeRefreshFailedAt > 0 &&
+      lastNativeRefreshFailedToken === failedToken &&
+      Date.now() - lastNativeRefreshFailedAt < NATIVE_REFRESH_FAIL_COOLDOWN_MS
+    ) {
+      return Promise.resolve(null);
+    }
+    let resolveFn!: (token: string | null) => void;
+    const promise = new Promise<string | null>((resolve) => {
+      resolveFn = resolve;
+    });
+    const timer = setTimeout(() => {
+      finishNativeRefresh(null, true);
+    }, Math.max(500, timeoutMs));
+    inFlightNativeRefresh = {
+      failedToken,
+      promise,
+      resolve: resolveFn,
+      timer,
+    };
+    void extAuthBridge
+      .sendAction<{ accessToken?: string; expiresIn?: number }>("refreshAgentSession", null, timeoutMs)
+      .then((res) => {
+        const nextToken = res.success ? res.data?.accessToken : "";
+        if (nextToken) {
+          setExtensionAgentToken(nextToken, typeof res.data?.expiresIn === "number" ? res.data.expiresIn : 1800);
+          return;
+        }
+        finishNativeRefresh(null, true);
+      })
+      .catch(() => {
+        finishNativeRefresh(null, true);
+      });
+    return promise;
+  }
+
   if (!hasStandaloneNativeBridge()) {
     return Promise.resolve(null);
   }
@@ -116,6 +181,23 @@ export function requestNativeTokenRefresh(failedToken = "", timeoutMs = 10_000):
     finishNativeRefresh(null, true);
   }
   return promise;
+}
+
+export function setExtensionAgentToken(accessToken: string, expiresInSec = 1800): void {
+  const clean = (accessToken || "").replace(/^Bearer\s+/i, "").trim();
+  if (!clean) return;
+  const parsedSec =
+    typeof expiresInSec === "number" && Number.isFinite(expiresInSec) ? expiresInSec : 1800;
+  const ttlMs = parsedSec <= 0 ? 0 : parsedSec * 1000;
+  memoryToken = clean;
+  memoryExpiresAt = Date.now() + ttlMs;
+  memorySourceKey = "DIRECT:CHROME_EXT";
+  writeSession(SESSION_KEY, memoryToken);
+  writeSession(SESSION_EXP_KEY, String(memoryExpiresAt));
+  writeSession(SESSION_SRC_KEY, memorySourceKey);
+  if (ttlMs > 0) {
+    finishNativeRefresh(clean);
+  }
 }
 
 export function setDirectAgentToken(accessToken: string, expiresInSec = 1800): void {

@@ -32,7 +32,7 @@ export class JobsError extends Error {
 import {
   getAgentAuthHeaders,
   getAgentToken,
-  hasStandaloneNativeBridge,
+  hasHostSessionBridge,
   requestNativeTokenRefresh,
 } from "./agentAuth";
 
@@ -55,7 +55,7 @@ async function call<T>(
 ): Promise<T> {
   let usedToken = getAgentToken();
   if (!token && !usedToken) {
-    if (hasStandaloneNativeBridge()) {
+    if (hasHostSessionBridge()) {
       const refreshed = await requestNativeTokenRefresh("");
       if (refreshed) {
         usedToken = refreshed;
@@ -64,7 +64,7 @@ async function call<T>(
     if (!usedToken) throw new JobsError(401);
   }
   const res = await fetch(`${coreUrl}/api/v1/agent/jobs${path}`, { ...init, headers: headers(token) });
-  if (res.status === 401 && !retried && !token && hasStandaloneNativeBridge()) {
+  if (res.status === 401 && !retried && !token && hasHostSessionBridge()) {
     const refreshed = await requestNativeTokenRefresh(usedToken);
     if (refreshed) {
       return call<T>(coreUrl, token, path, init, true);

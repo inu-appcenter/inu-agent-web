@@ -24,14 +24,16 @@ import { isTrustedMessage, postToParent } from "../utils/trustedMessage";
 import { fetchIntipAccount, getSourcePreference, type IntipAccount } from "../utils/integrations";
 import { jobsApi } from "../utils/jobs";
 import {
+  clearAgentToken,
   exchangeAgentToken,
   getAgentAuthHeaders,
   getAgentToken,
-  hasStandaloneNativeBridge,
+  hasHostSessionBridge,
   isStandaloneAppMode,
   notifyNativeTokenRefreshFailed,
   requestNativeTokenRefresh,
   setDirectAgentToken,
+  setExtensionAgentToken,
 } from "../utils/agentAuth";
 import { meApi, type AgentUserProfile, type MessageFeedbackType } from "../utils/meApi";
 import { mergeTimelineMessages } from "../utils/timelineMerge";
@@ -850,6 +852,91 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
     return () => window.removeEventListener("message", onMessage);
   }, [me, openAgentTimeline, syncServerTimeline]);
 
+  const applyExtensionSession = useCallback(
+    (payload: unknown) => {
+      const data = payload as {
+        accessToken?: unknown;
+        expiresIn?: unknown;
+        userId?: unknown;
+        portalLinked?: unknown;
+        studentId?: unknown;
+      } | null;
+      if (!data || typeof data.accessToken !== "string" || !data.accessToken.trim()) return;
+      setExtensionAgentToken(
+        data.accessToken,
+        typeof data.expiresIn === "number" ? data.expiresIn : 1800,
+      );
+      const prev = clientContextRef.current || {};
+      const nextCtx: Record<string, any> = {
+        ...prev,
+        hasExtension: true,
+        portal:
+          typeof data.portalLinked === "boolean" || typeof data.studentId === "string"
+            ? {
+                ...(prev.portal || {}),
+                linked: Boolean(data.portalLinked),
+                studentId:
+                  typeof data.studentId === "string" ? data.studentId : (prev.portal?.studentId || ""),
+              }
+            : prev.portal,
+      };
+      clientContextRef.current = nextCtx;
+      setClientContext(nextCtx);
+      const incomingUserId =
+        typeof data.userId === "string" && data.userId.trim() ? data.userId.trim() : null;
+      const shouldSyncInitial =
+        !serverSyncedRef.current ||
+        (incomingUserId !== null && lastSyncedUserIdRef.current !== incomingUserId);
+      if (shouldSyncInitial) {
+        serverSyncedRef.current = true;
+        if (incomingUserId) {
+          lastSyncedUserIdRef.current = incomingUserId;
+        }
+        void Promise.all([me.getProfile().catch(() => null), syncServerTimeline()]).then(([prof]) => {
+          if (prof) setAgentProfile(prof);
+          setAgentProfileLoaded(true);
+        });
+      }
+    },
+    [me, syncServerTimeline],
+  );
+
+  useEffect(() => {
+    // PC 크롬 확장 통합 에이전트 세션 조회 및 갱신/해제 이벤트 수신
+    const inIframe =
+      typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
+    const syncExtSession = () => {
+      if (inIframe || !isExtensionAgentEnvironment()) return;
+      void agentWebBridge
+        .sendAction("getAgentSession", null, 4000)
+        .then((res) => {
+          if (res?.success && res.data) {
+            applyExtensionSession(res.data);
+          }
+        })
+        .catch(() => undefined);
+    };
+    const onExtMessage = (ev: MessageEvent) => {
+      if (ev.source !== window || ev.origin !== window.location.origin) return;
+      const msg = ev.data;
+      if (!msg || typeof msg !== "object" || msg.direction !== "ext-to-web") return;
+      if (msg.type === "agentSessionUpdated") {
+        applyExtensionSession(msg.data);
+      } else if (msg.type === "agentSessionCleared") {
+        clearAgentToken();
+      }
+    };
+    syncExtSession();
+    window.addEventListener("inuCampusExtensionReady", syncExtSession);
+    window.addEventListener("unidormExtensionReady", syncExtSession);
+    window.addEventListener("message", onExtMessage);
+    return () => {
+      window.removeEventListener("inuCampusExtensionReady", syncExtSession);
+      window.removeEventListener("unidormExtensionReady", syncExtSession);
+      window.removeEventListener("message", onExtMessage);
+    };
+  }, [applyExtensionSession]);
+
   const notifyParentStateChange = useCallback((state: AIState, text?: string) => {
     if (typeof window !== "undefined" && window.parent && window.parent !== window) {
       postToParent({
@@ -1232,8 +1319,9 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       const needsConfirm =
         action.action_type === "MUTATION" ||
         action.requires_confirmation === true;
-      // 서버 승인 카드에서 이미 승인한 작업(user_confirmed)은 다시 묻지 않는다
-      if (needsConfirm && !action.user_confirmed && !hasNative && (hasIframeParent || hasExtension)) {
+      // 서버 승인 카드에서 이미 승인한 작업(user_confirmed)은 다시 묻지 않으며,
+      // 단독 앱과 PC 크롬 확장은 모두 서버 승인 카드 기준으로 동작한다.
+      if (needsConfirm && !action.user_confirmed && !hasNative && !hasExtension && hasIframeParent) {
         const label = action.ui_label || "학교 시스템 변경 작업을 실행";
         const confirmed = window.confirm(
           `${label}하시겠습니까?\n확인을 누르면 연동된 세션으로 즉시 실행됩니다.`,
@@ -2093,7 +2181,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
 
       const authToken = resolveAuthToken();
       let usedAgentToken = getAgentToken();
-      if (!authToken && !usedAgentToken && isStandaloneAppMode() && hasStandaloneNativeBridge()) {
+      if (!authToken && !usedAgentToken && hasHostSessionBridge()) {
         const refreshed = await requestNativeTokenRefresh("");
         if (refreshed) {
           usedAgentToken = refreshed;
@@ -2201,7 +2289,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
           signal: controller.signal,
         });
 
-        if (response.status === 401 && !authToken && hasStandaloneNativeBridge()) {
+        if (response.status === 401 && !authToken && hasHostSessionBridge()) {
           const refreshed = await requestNativeTokenRefresh(usedAgentToken);
           if (refreshed) {
             usedAgentToken = refreshed;
