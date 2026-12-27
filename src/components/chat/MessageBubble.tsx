@@ -426,7 +426,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       {cleanContent && (
         <div className="chat-markdown w-full">
           <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkBreaks]}
+            remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkCjkFriendly, remarkBreaks]}
             components={{
               table: ({ node: _node, children, ...props }: any) => (
                 <div className="table-scroll">
