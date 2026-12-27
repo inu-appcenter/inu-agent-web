@@ -6,7 +6,7 @@ import {
   exchangeAgentToken,
   getAgentAuthHeaders,
   getAgentToken,
-  hasStandaloneNativeBridge,
+  hasHostSessionBridge,
   requestNativeTokenRefresh,
 } from "./agentAuth";
 
@@ -86,7 +86,7 @@ async function ensureToken(coreUrl: string, externalToken: () => string): Promis
   if (existing) return existing;
   const ext = externalToken();
   if (!ext) {
-    if (hasStandaloneNativeBridge()) {
+    if (hasHostSessionBridge()) {
       const refreshed = await requestNativeTokenRefresh("");
       if (refreshed) return refreshed;
     }
@@ -119,8 +119,8 @@ async function request<T>(
         return request<T>(coreUrl, externalToken, path, init, true);
       }
       clearAgentToken();
-    } else if (hasStandaloneNativeBridge()) {
-      // 단독 앱 모드: 동시 401을 1회 요청으로 병합해 앱에 Refresh Token 재발급을 요청하고 재시도
+    } else if (hasHostSessionBridge()) {
+      // 단독 앱 / PC 크롬 확장 모드: 동시 401을 1회 요청으로 병합해 호스트에 Refresh Token 재발급 요청
       const refreshed = await requestNativeTokenRefresh(usedToken);
       if (refreshed) {
         return request<T>(coreUrl, externalToken, path, init, true);
