@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pencil, Trash2, X } from "lucide-react";
-import type { AgentMemoryItem, AgentUserProfile, AutonomyLevel, MeApi } from "../../utils/meApi";
+import type {
+  AgentCampusSnapshot,
+  AgentMemoryItem,
+  AgentUserProfile,
+  AutonomyLevel,
+  MeApi,
+} from "../../utils/meApi";
 import { MeApiError } from "../../utils/meApi";
-import { isStandaloneAppMode } from "../../utils/agentAuth";
+import {
+  hasHostSessionBridge,
+  isStandaloneAppMode,
+  requestHostSnapshotSync,
+} from "../../utils/agentAuth";
 import { Dialog } from "../m3/Dialog";
 import { cn } from "../m3/cn";
 import { useSnackbar } from "../m3/Snackbar";
@@ -31,6 +41,8 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<AgentUserProfile | null>(null);
   const [memories, setMemories] = useState<AgentMemoryItem[]>([]);
+  const [snapshot, setSnapshot] = useState<AgentCampusSnapshot | null>(null);
+  const [syncingSnapshot, setSyncingSnapshot] = useState(false);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [newMemoryText, setNewMemoryText] = useState("");
@@ -43,9 +55,14 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
     setError(null);
     setUnauth(false);
     try {
-      const [p, m] = await Promise.all([api.getProfile(), api.listMemories()]);
+      const [p, m, snap] = await Promise.all([
+        api.getProfile(),
+        api.listMemories(),
+        api.getCampusSnapshot().catch(() => null),
+      ]);
       setProfile(p);
       setMemories(m);
+      setSnapshot(snap);
     } catch (e) {
       if (e instanceof MeApiError && e.status === 401) {
         setUnauth(true);
@@ -156,6 +173,62 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
     }
   };
 
+  const handleManualSnapshotSync = async () => {
+    if (!api || syncingSnapshot) return;
+    setSyncingSnapshot(true);
+    try {
+      const res = await requestHostSnapshotSync();
+      const latest = await api.getCampusSnapshot().catch(() => null);
+      if (latest) setSnapshot(latest);
+      if (res.synced) {
+        snackbar({ message: "학사 요약을 최신으로 동기화했어요." });
+      } else if (res.reason === "in_flight") {
+        snackbar({ message: "이미 동기화가 진행 중이에요. 잠시 후 다시 확인해 주세요." });
+      } else if (res.reason === "unsupported") {
+        snackbar({ message: "앱 또는 크롬 확장에서만 기기 동기화를 실행할 수 있어요." });
+      } else if (res.reason === "empty_payload") {
+        snackbar({ message: "가져올 학사 정보가 없어요. 학교 계정 연동 상태를 확인해 주세요." });
+      } else {
+        snackbar({ message: "학사 요약을 동기화하지 못했어요. 잠시 후 다시 시도해 주세요." });
+      }
+    } finally {
+      setSyncingSnapshot(false);
+    }
+  };
+
+  const formatSnapshotSummary = (snap: AgentCampusSnapshot): string => {
+    const rawDate = snap.updatedAt || snap.tasksSyncedAt || snap.timetableSyncedAt;
+    const label = rawDate
+      ? new Intl.DateTimeFormat("ko-KR", {
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(new Date(rawDate))
+      : "";
+    const parts = [
+      `시간표 ${snap.timetable.length}건`,
+      `과제 ${snap.lmsTasks.length}건`,
+      `대출 ${snap.libraryLoans.length}건`,
+    ];
+    return label ? `마지막 동기화 ${label} · ${parts.join(" · ")}` : parts.join(" · ");
+  };
+
+  const quietHoursEnabled =
+    profile?.quietHoursEnabled ?? Boolean(profile && profile.quietStart !== profile.quietEnd);
+
+  const handleToggleQuietHours = (checked: boolean) => {
+    if (!profile) return;
+    if (profile.quietHoursEnabled !== undefined) {
+      void updateProfile({ quietHoursEnabled: checked });
+      return;
+    }
+    void updateProfile(
+      checked ? { quietStart: "22:00", quietEnd: "07:30" } : { quietStart: "00:00", quietEnd: "00:00" },
+    );
+  };
+
   if (!api || unauth) {
     return (
       <div className="space-y-3">
@@ -257,30 +330,41 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
       </div>
 
       <div className="space-y-3 rounded-2xl bg-surface-container-low p-4">
-        <div className="flex items-center justify-between gap-4">
-          <label htmlFor="quiet-start" className="text-body-md text-on-surface">
-            방해 금지 시작
-          </label>
-          <input
-            id="quiet-start"
-            type="time"
-            value={profile.quietStart}
-            onChange={(e) => void updateProfile({ quietStart: e.target.value })}
-            className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <label htmlFor="quiet-end" className="text-body-md text-on-surface">
-            방해 금지 종료
-          </label>
-          <input
-            id="quiet-end"
-            type="time"
-            value={profile.quietEnd}
-            onChange={(e) => void updateProfile({ quietEnd: e.target.value })}
-            className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
-          />
-        </div>
+        <ToggleRow
+          label="방해 금지 시간"
+          description="설정한 시간에는 일반 공지 선톡을 보내지 않아요. 아침 브리핑에는 적용되지 않아요."
+          checked={quietHoursEnabled}
+          disabled={saving}
+          onChange={handleToggleQuietHours}
+        />
+        {quietHoursEnabled && (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <label htmlFor="quiet-start" className="text-body-md text-on-surface">
+                방해 금지 시작
+              </label>
+              <input
+                id="quiet-start"
+                type="time"
+                value={profile.quietStart}
+                onChange={(e) => void updateProfile({ quietStart: e.target.value })}
+                className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <label htmlFor="quiet-end" className="text-body-md text-on-surface">
+                방해 금지 종료
+              </label>
+              <input
+                id="quiet-end"
+                type="time"
+                value={profile.quietEnd}
+                onChange={(e) => void updateProfile({ quietEnd: e.target.value })}
+                className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+              />
+            </div>
+          </>
+        )}
         <div className="flex items-center justify-between gap-4">
           <label htmlFor="max-daily-proactive" className="text-body-md text-on-surface">
             하루 선톡 상한
@@ -312,12 +396,15 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             <option value="auto_safe">조회 자동, 변경 전 확인</option>
           </select>
         </div>
-        <div className="space-y-1.5 border-t border-outline-variant/60 pt-3">
+        <div className="space-y-2 border-t border-outline-variant/60 pt-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p id="snapshot-sync-label" className="text-body-md text-on-surface">개인 학사 스냅샷 동기화</p>
               <p className="text-body-sm text-on-surface-variant">
                 시간표·LMS 미제출 과제·도서 반납일을 기기에서 요약해 아침 브리핑에 포함해요.
+              </p>
+              <p className="mt-1 text-body-sm text-on-surface-variant">
+                앱을 열 때 주기적으로 자동 갱신해요(시간표 7일 · 과제·대출 12시간). 오래 열지 않으면 마지막 동기화 기준으로 브리핑해요.
               </p>
             </div>
             <button
@@ -341,18 +428,40 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             </button>
           </div>
           {profile.campusSnapshotOptIn && (
-            <button
-              type="button"
-              onClick={() => {
-                void api
-                  .deleteCampusSnapshot()
-                  .then(() => snackbar({ message: "동기화된 학사 스냅샷을 지웠어요." }))
-                  .catch(() => snackbar({ message: "스냅샷을 지우지 못했어요." }));
-              }}
-              className="state-layer rounded-full px-2.5 py-1 text-label-md text-error"
-            >
-              동기화된 학사 스냅샷 삭제
-            </button>
+            <div className="space-y-2 pt-1">
+              <p className="text-body-sm text-on-surface-variant tabular-nums">
+                {snapshot
+                  ? formatSnapshotSummary(snapshot)
+                  : "아직 동기화된 학사 요약이 없어요. 앱을 다시 열거나 아래 버튼으로 동기화할 수 있어요."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {hasHostSessionBridge() && (
+                  <button
+                    type="button"
+                    disabled={syncingSnapshot}
+                    onClick={() => void handleManualSnapshotSync()}
+                    className="state-layer h-8 rounded-full border border-outline px-3 text-label-md text-on-surface disabled:opacity-50"
+                  >
+                    {syncingSnapshot ? "동기화 중..." : "지금 동기화"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void api
+                      .deleteCampusSnapshot()
+                      .then(() => {
+                        setSnapshot(null);
+                        snackbar({ message: "동기화된 학사 스냅샷을 지웠어요." });
+                      })
+                      .catch(() => snackbar({ message: "스냅샷을 지우지 못했어요." }));
+                  }}
+                  className="state-layer h-8 rounded-full px-2.5 text-label-md text-error"
+                >
+                  동기화된 학사 스냅샷 삭제
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
