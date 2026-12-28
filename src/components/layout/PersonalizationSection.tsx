@@ -10,7 +10,6 @@ import type {
 import { MeApiError } from "../../utils/meApi";
 import {
   hasHostSessionBridge,
-  isStandaloneAppMode,
   requestHostSnapshotSync,
 } from "../../utils/agentAuth";
 import { Dialog } from "../m3/Dialog";
@@ -30,7 +29,7 @@ const DEFAULT_INTEREST_TAGS = ["장학", "비교과", "취업", "학사", "기�
 export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
   open,
   api,
-  onAskRelogin,
+  onAskRelogin: _onAskRelogin,
   onProfileChange,
   onAccountDeleted,
 }) => {
@@ -233,20 +232,8 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
     return (
       <div className="space-y-3">
         <p className="text-body-md text-on-surface-variant">
-          인팁 계정을 연동하면 대화 기록을 기기 간에 이어보고, 학과·관심 분야에 맞는 알림 설정과 기억 관리 기능을 쓸 수 있어요.
+          학교 포털 계정으로 로그인하면 대화 기록을 이어보고, 학과·관심 분야에 맞는 브리핑과 기억 관리 기능을 쓸 수 있어요.
         </p>
-        {onAskRelogin && (
-          <button
-            type="button"
-            onClick={async () => {
-              const res = await onAskRelogin();
-              if (res === "done") void load();
-            }}
-            className="state-layer h-10 rounded-full bg-primary px-5 text-label-lg text-on-primary"
-          >
-            인팁 계정 연동하기
-          </button>
-        )}
       </div>
     );
   }
@@ -604,8 +591,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
 
       <div className="border-t border-outline-variant pt-4">
         <p className="mb-3 text-body-sm text-on-surface-variant">
-          에이전트 서버에 저장된 대화 기록, 개인화 설정, 기억을 모두 지울 수 있어요.{" "}
-          {isStandaloneAppMode() ? "학교 포털 계정은 그대로 유지돼요." : "인팁 계정은 그대로 유지돼요."}
+          에이전트 서버에 저장된 대화 기록, 개인화 설정, 기억을 모두 지울 수 있어요. 학교 포털 계정은 그대로 유지돼요.
         </p>
         <button
           type="button"

@@ -11,7 +11,6 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
-  LogIn,
   Puzzle,
   RotateCcw,
   Smartphone,
@@ -24,7 +23,6 @@ import {
 } from "../../utils/navigation";
 import { createWebBridgeClient } from "@inu-appcenter/inu-action-core/web";
 import { openIntipAppOrStore } from "../../utils/appLauncher";
-import { openIntipPopupSso } from "../../utils/ssoBridge";
 import { Button, LinkButton } from "../m3/Button";
 import {
   Badge,
@@ -388,38 +386,6 @@ const LmsAssignmentsCard: React.FC<CardProps> = ({ cardData }) => {
   );
 };
 
-// 5-1. INTIP 로그인 필요 (AUTH_REQUIRED)
-const AuthRequiredCard: React.FC<CardProps> = ({ data, cardData, onRetry, lastUserQuery }) => {
-  const isApp = isMobileAppEnvironment(cardData.clientContext);
-  const isIframe = typeof window !== "undefined" && window.parent && window.parent !== window;
-
-  const handleLoginClick = async () => {
-    if (!isApp && !isIframe) {
-      const token = await openIntipPopupSso();
-      if (token && onRetry) {
-        onRetry(lastUserQuery);
-      }
-      return;
-    }
-    handleAppNavigation(data.link?.route || "/login");
-  };
-
-  return (
-    <ResultCard label="로그인 필요">
-      <CardHeader icon={LogIn} title={data.title || "로그인이 필요한 서비스예요"} tone="neutral" />
-      <CardBody className="pb-2 pt-1">
-        <p className="text-body-md text-on-surface-variant">
-          {cardData.message ||
-            "맞춤 알림, 빈자리 감시 등 개인화 기능을 이용하려면 INTIP 계정 로그인이 필요합니다."}
-        </p>
-      </CardBody>
-      <CardActions>
-        <Button onClick={() => void handleLoginClick()}>{data.link?.label || "INTIP 로그인"}</Button>
-      </CardActions>
-    </ResultCard>
-  );
-};
-
 const PORTAL_FEATURES: [string, string][] = [
   ["학적 정보", "취득 학점, 성적, 학적 상태"],
   ["이러닝", "과제 마감과 수강 강좌"],
@@ -549,7 +515,7 @@ const PortalAuthCard: React.FC<CardProps> = ({ cardData, onRetry, lastUserQuery 
   if (!isApp && !isExtension) {
     return (
       <ResultCard label="앱에서 이용 가능">
-        <CardHeader icon={Smartphone} title="INTIP 앱에서 이용할 수 있어요" tone="neutral" />
+        <CardHeader icon={Smartphone} title="챗불이 앱에서 이용할 수 있어요" tone="neutral" />
         <CardBody className="space-y-3 pb-2 pt-1">
           <p className="text-body-md text-on-surface-variant">
             개인정보 보호를 위해 학생 계정 조회는 앱이나 PC 확장 프로그램에서만 실행돼요. 앱에서는 이 휴대폰 안에서
@@ -794,7 +760,7 @@ const CARDS: Record<string, React.FC<CardProps>> = {
   LIBRARY_STUDY_ROOMS: StudyRoomsCard,
   ACADEMIC_INFO: AcademicInfoCard,
   LMS_ASSIGNMENTS: LmsAssignmentsCard,
-  AUTH_REQUIRED: AuthRequiredCard,
+  AUTH_REQUIRED: PortalAuthCard,
   PORTAL_AUTH_REQUIRED: PortalAuthCard,
   LMS_AUTH_REQUIRED: PortalAuthCard,
   PORTAL_AUTH_STEP: PortalAuthStepCard,
