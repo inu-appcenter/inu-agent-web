@@ -457,7 +457,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
       )}
 
       {message.plan && message.plan.length > 0 && <PlanBlock plan={message.plan} />}
-      {message.browserSession && <BrowserSessionCard session={message.browserSession} active={isTaskActive || Boolean(message.isStreaming)} />}
+      {message.browserSession && (
+        <BrowserSessionCard
+          session={message.browserSession}
+          working={Boolean(message.isStreaming)}
+          canOpenViewer={isTaskActive || Boolean(message.isStreaming)}
+          awaitingConfirmation={
+            isTaskActive &&
+            Boolean(message.confirmation) &&
+            (!message.confirmationState || message.confirmationState === "pending")
+          }
+        />
+      )}
       {message.ask && (
         <AskUserBlock ask={message.ask} active={isTaskActive && !message.isStreaming} onAnswer={onChipClick} />
       )}
