@@ -70,6 +70,68 @@ export function hasHostSessionBridge(): boolean {
   return hasStandaloneNativeBridge() || hasExtensionSessionBridge();
 }
 
+export interface HostSnapshotSyncResult {
+  ok: boolean;
+  synced: boolean;
+  reason: string;
+}
+
+export function requestHostSnapshotSync(timeoutMs = 60_000): Promise<HostSnapshotSyncResult> {
+  if (hasExtensionSessionBridge()) {
+    return extAuthBridge
+      .sendAction<{ synced?: boolean; reason?: string }>("syncCampusSnapshot", {}, timeoutMs)
+      .then((res) => ({
+        ok: Boolean(res.success),
+        synced: Boolean(res.data?.synced ?? res.success),
+        reason: String(res.data?.reason || (res.success ? "ok" : res.errorCode || "error")),
+      }))
+      .catch(() => ({ ok: false, synced: false, reason: "error" }));
+  }
+
+  if (!hasStandaloneNativeBridge()) {
+    return Promise.resolve({ ok: false, synced: false, reason: "unsupported" });
+  }
+
+  const requestId = `snap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<HostSnapshotSyncResult>((resolve) => {
+    let settled = false;
+    const finish = (result: HostSnapshotSyncResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      resolve(result);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      const payload = event.data as
+        | { type?: string; requestId?: string; success?: boolean; data?: { synced?: boolean; reason?: string } }
+        | undefined;
+      if (!payload || payload.type !== "syncCampusSnapshotResult" || payload.requestId !== requestId) {
+        return;
+      }
+      finish({
+        ok: Boolean(payload.success),
+        synced: Boolean(payload.data?.synced ?? payload.success),
+        reason: String(payload.data?.reason || (payload.success ? "ok" : "error")),
+      });
+    };
+
+    const timer = setTimeout(() => {
+      finish({ ok: false, synced: false, reason: "timeout" });
+    }, Math.max(3000, timeoutMs));
+
+    window.addEventListener("message", onMessage);
+    try {
+      (window as unknown as NativeBridgeWindow).ReactNativeWebView!.postMessage(
+        JSON.stringify({ type: "syncCampusSnapshot", requestId }),
+      );
+    } catch {
+      finish({ ok: false, synced: false, reason: "error" });
+    }
+  });
+}
+
 function finishNativeRefresh(token: string | null, failed = false): void {
   const pending = inFlightNativeRefresh;
   if (!pending) {

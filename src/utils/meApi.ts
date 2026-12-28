@@ -31,6 +31,7 @@ export interface AgentUserProfile {
   proactiveOptIn: boolean;
   briefingEnabled: boolean;
   briefingTime: string;
+  quietHoursEnabled?: boolean;
   quietStart: string;
   quietEnd: string;
   maxDailyProactive: number;
