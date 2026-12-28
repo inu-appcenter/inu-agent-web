@@ -31,7 +31,7 @@ const getConnectionSteps = (): StepItem[] => [
   },
   {
     id: "push",
-    title: isStandaloneAppMode() ? "앱 푸시 알림" : "INTIP 알림 채널",
+    title: isStandaloneAppMode() ? "앱 푸시 알림" : "알림 채널",
     description: "중요한 선톡만 야간 시간을 피해 조용히 알려요",
   },
 ];

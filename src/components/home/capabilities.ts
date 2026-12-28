@@ -82,7 +82,7 @@ export const CAPABILITIES: Capability[] = [
     category: "proactive",
     title: "기억 · 에이전트 설정",
     summary: "내 학과·관심사·목표를 기억해 두고 방해금지 시간과 알림 설정을 대화로 바꿔요.",
-    requires: "none",
+    requires: "portal",
     examples: [
       "나 컴퓨터공학부 4학년이고 취업 공지 관심 있는 거 기억해줘",
       "방해금지 밤 11시부터 아침 7시로 설정해줘",
@@ -100,19 +100,19 @@ export const CAPABILITIES: Capability[] = [
     examples: [
       "내 졸업사정 진행현황 확인해줘",
       "오늘 내 공강 시간 언제야?",
-      "자료구조 강의계획서 PDF 받아줘",
+      "내 학번 졸업 요건이랑 지금 내 졸업진도 비교해서 남은 학점 계산해줘",
     ],
   },
   {
     id: "lms-erp",
     category: "academic",
     title: "이러닝 과제 · 통합정보 메뉴",
-    summary: "마감 임박 과제·퀴즈, 강의평가, 출석인정(공결), 시설 고장신고, 생활원 상벌점·외박을 처리해요.",
+    summary: "마감 임박 과제·퀴즈, 수강 강좌 출석 현황을 확인하고 통합정보 메뉴 안내를 도와줘요.",
     requires: "portal",
     examples: [
       "이번 주 마감인 이러닝 과제 있어?",
       "통합정보 출석인정 신청 방법 알려줘",
-      "이번 주말 기숙사 외박 신청해줘",
+      "이러닝 과목별 내 출석 현황 확인해줘",
     ],
   },
   {
@@ -136,8 +136,8 @@ export const CAPABILITIES: Capability[] = [
     requires: "portal",
     examples: [
       "학산도서관 열람실 남은 좌석 알려줘",
-      "내일 오후 2시 205호 스터디룸 예약해줘",
-      "내 도서 대출 반납일 확인해줘",
+      "내일 오전 10시 205호 스터디룸 예약 가능한지 확인해줘",
+      "학산도서관에 파이썬 관련 책 대출 가능한 거 있는지 청구기호까지 찾아줘",
     ],
   },
   {
@@ -182,7 +182,7 @@ export const CAPABILITIES: Capability[] = [
 /** 홈 화면 추천 질문. 시간대와 계정 연동 여부에 따라 4개만 간결하게 보여준다. */
 export function suggestedPrompts(now: Date, accountAvailable: boolean): { label: string; prompt: string }[] {
   const h = now.getHours();
-  const lunch = { label: "오늘 점심 학식", prompt: "오늘 학생식당 점심 메뉴 알려줘" };
+  const lunch = { label: "오늘 점심 학식", prompt: "오늘 학생식당이랑 27호관 식당 점심 메뉴 뭐야?" };
   const dinner = { label: "오늘 저녁 학식", prompt: "오늘 1기숙사 식당 저녁 메뉴 뭐야?" };
   const bus = { label: "인천대입구역 버스", prompt: "인천대입구역 2번 출구 버스 도착 정보 알려줘" };
   const weatherBus = { label: "송도 날씨와 정문 버스", prompt: "오늘 송도 날씨랑 인천대 정문 버스 도착 정보 같이 알려줘" };
