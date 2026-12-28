@@ -15,17 +15,52 @@ import { Badge, CardActions, CardBody, CardHeader, ResultCard } from "../cards/C
  * - 작업 화면 보기: 단말기의 실제 화면을 연다(제어권 전환은 뷰어 화면 안에서만 제공한다).
  * - 직접 조작 중일 때만 채팅 카드에서도 태스크 계속(돌려주기) 버튼을 함께 제공한다.
  */
-export const BrowserSessionCard: React.FC<{ session: BrowserSessionInfo; active: boolean }> = ({ session, active }) => {
+export interface BrowserSessionCardProps {
+  session: BrowserSessionInfo;
+  /** @deprecated working / canOpenViewer 사용 권장 */
+  active?: boolean;
+  /** 에이전트가 현재 브라우저 작업을 스트리밍 실행 중인지 여부 */
+  working?: boolean;
+  /** 마지막 메시지 등 단말기 작업 화면 열기가 가능한지 여부 */
+  canOpenViewer?: boolean;
+  /** 승인 카드 응답 대기 중인지 여부 */
+  awaitingConfirmation?: boolean;
+}
+
+export const BrowserSessionCard: React.FC<BrowserSessionCardProps> = ({
+  session,
+  active,
+  working,
+  canOpenViewer,
+  awaitingConfirmation = false,
+}) => {
   const { supported, state } = useAgentViewer(session.taskId);
   const url = state?.url || session.lastUrl;
   const site = siteNameFromUrl(url);
   const userInControl = state?.controller === "user";
   const explicitlyClosed = Boolean(state?.closed);
-  const closed = explicitlyClosed || (!active && !userInControl);
-  const step = userInControl
-    ? "직접 조작하고 있어요. 다 하면 태스크 계속을 눌러주세요."
-    : state?.step || session.lastStep;
-  const subtitle = explicitlyClosed ? "작업 화면이 닫혔어요" : !active && !userInControl ? "화면 확인을 마쳤어요" : step;
+  const isWorking = working ?? Boolean(active);
+  const allowViewer = (canOpenViewer ?? Boolean(active)) || isWorking || userInControl;
+
+  const badge = explicitlyClosed
+    ? null
+    : userInControl
+      ? { tone: "tertiary" as const, text: "직접 조작 중" }
+      : isWorking
+        ? { tone: "primary" as const, text: "에이전트 조작 중" }
+        : awaitingConfirmation
+          ? { tone: "tertiary" as const, text: "승인 대기" }
+          : null;
+
+  const subtitle = explicitlyClosed
+    ? "작업 화면이 닫혔어요"
+    : userInControl
+      ? "직접 조작하고 있어요. 다 하면 태스크 계속을 눌러주세요."
+      : isWorking
+        ? state?.step || session.lastStep
+        : awaitingConfirmation
+          ? "화면 내용을 확인하고 승인 여부를 선택해 주세요"
+          : "화면 확인을 마쳤어요";
 
   return (
     <ResultCard label="작업 화면" className="mt-4">
@@ -33,13 +68,9 @@ export const BrowserSessionCard: React.FC<{ session: BrowserSessionInfo; active:
         icon={MonitorSmartphone}
         title={`${site} 화면`}
         subtitle={subtitle}
-        badge={
-          !closed && (
-            <Badge tone={userInControl ? "tertiary" : "primary"}>{userInControl ? "직접 조작 중" : "에이전트 조작 중"}</Badge>
-          )
-        }
+        badge={badge && <Badge tone={badge.tone}>{badge.text}</Badge>}
       />
-      {supported && !closed ? (
+      {supported && !explicitlyClosed && allowViewer ? (
         <CardActions>
           <Button variant={userInControl ? "text" : "tonal"} onClick={() => showAgentBrowser(session.taskId)}>
             <Eye />
