@@ -370,6 +370,7 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
   const activeRunIdRef = useRef<string | null>(null);
   const currentRoomIdRef = useRef(currentRoomId);
   const lastUserMessageRef = useRef<string>("");
+  const lastSendGuardRef = useRef<{ roomId: string; text: string; ts: number }>({ roomId: "", text: "", ts: 0 });
   const lastAssistantMsgIdRef = useRef<string>("");
   const lastPendingInstructionRef = useRef<ClientActionInstruction | null>(null);
   const authRetryAttemptedRef = useRef<boolean>(false);
@@ -1739,15 +1740,50 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
                 client: clientTenant,
                 client_context: scopedClientContext,
               };
-          const callbackResponse = await fetch(callbackUrl, {
+          const cbAuthToken = resolveAuthToken();
+          let cbUsedAgentToken = getAgentToken();
+          if (!cbAuthToken && !cbUsedAgentToken && hasHostSessionBridge()) {
+            const refreshed = await requestNativeTokenRefresh("");
+            if (refreshed) {
+              cbUsedAgentToken = refreshed;
+            }
+          }
+          const cbHeaders: Record<string, string> = {
+            "Content-Type": "application/json",
+            "X-AppCenter-Client": clientTenant,
+            ...getAgentAuthHeaders(),
+          };
+          if (cbAuthToken) {
+            cbHeaders["Authorization"] = cbAuthToken.startsWith("Bearer ")
+              ? cbAuthToken
+              : `Bearer ${cbAuthToken}`;
+            cbHeaders["Auth"] = cbAuthToken.startsWith("Bearer ")
+              ? cbAuthToken.replace("Bearer ", "").trim()
+              : cbAuthToken.trim();
+          }
+
+          let callbackResponse = await fetch(callbackUrl, {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-AppCenter-Client": clientTenant,
-            },
+            headers: cbHeaders,
             body: JSON.stringify(callbackBody),
             signal: cbController.signal,
           });
+
+          if (callbackResponse.status === 401 && !cbAuthToken && hasHostSessionBridge()) {
+            const refreshed = await requestNativeTokenRefresh(cbUsedAgentToken);
+            if (refreshed) {
+              cbUsedAgentToken = refreshed;
+              callbackResponse = await fetch(callbackUrl, {
+                method: "POST",
+                headers: {
+                  ...cbHeaders,
+                  ...getAgentAuthHeaders(),
+                },
+                body: JSON.stringify(callbackBody),
+                signal: cbController.signal,
+              });
+            }
+          }
 
           if (!callbackResponse.ok || !callbackResponse.body) {
             throw new Error(`Action callback failed with status ${callbackResponse.status}`);
@@ -2115,8 +2151,20 @@ export function useAgentStream(options?: UseAgentStreamOptions) {
       text: string,
       opts?: { confirmation?: { approved: boolean }; browserHandback?: { taskId: string; url?: string } },
     ) => {
-      if (!text.trim() || isLoading) return;
+      const trimmedText = text.trim();
+      if (!trimmedText || isLoading) return;
       const isConfirmationReply = Boolean(opts?.confirmation && currentRoom.taskId);
+      if (!isConfirmationReply && !opts?.browserHandback) {
+        const nowTs = Date.now();
+        if (
+          lastSendGuardRef.current.roomId === currentRoomId &&
+          lastSendGuardRef.current.text === trimmedText &&
+          nowTs - lastSendGuardRef.current.ts < 2500
+        ) {
+          return;
+        }
+        lastSendGuardRef.current = { roomId: currentRoomId, text: trimmedText, ts: nowTs };
+      }
 
       setRecognizedText(text);
       setAiStateState((curr) => {
