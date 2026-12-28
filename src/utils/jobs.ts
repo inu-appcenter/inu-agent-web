@@ -88,7 +88,7 @@ const WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"];
 
 export function scheduleLabel(job: AgentJob): string {
   if (job.repeatType === "INTERVAL") {
-    const mins = Math.max(15, Number(job.intervalMinutes || 60));
+    const mins = Math.max(1, Number(job.intervalMinutes || 60));
     const period = mins % 60 === 0 ? `매 ${mins / 60}시간마다` : `매 ${mins}분마다`;
     return job.oneShot ? `${period} (1회 감지)` : period;
   }
