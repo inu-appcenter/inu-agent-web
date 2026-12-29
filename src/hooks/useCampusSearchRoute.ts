@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { cancelPendingLayerBack } from "./useHistoryLayer";
 
 type SearchStage = "home" | "results";
 
 interface SearchHistoryState {
   campusSearch?: SearchStage;
   q?: string;
+  layer?: string;
+  guidePushed?: boolean;
   [key: string]: unknown;
 }
 
@@ -20,6 +23,7 @@ function buildUrlWithQuery(q: string): string {
   const url = new URL(window.location.href);
   if (q) url.searchParams.set("q", q);
   else url.searchParams.delete("q");
+  url.searchParams.delete("guide");
   return url.toString();
 }
 
@@ -32,6 +36,8 @@ function stripSearchState(state: SearchHistoryState): Record<string, unknown> {
   const next = { ...state };
   delete next.campusSearch;
   delete next.q;
+  delete next.layer;
+  delete next.guidePushed;
   return next;
 }
 
@@ -92,8 +98,16 @@ export function useCampusSearchRoute() {
     }
     if (searchOpen) return;
     try {
-      const base = stripSearchState(readState());
-      window.history.pushState({ ...base, campusSearch: "home" }, "", buildUrlWithQuery(""));
+      const current = readState();
+      const base = stripSearchState(current);
+      // 닫히는 useHistoryLayer의 비동기 history.back()이 방금 연 통합 검색을 되돌리지 않게 취소한다
+      cancelPendingLayerBack();
+      if (current.layer) {
+        window.history.replaceState({ ...base, campusSearch: "home" }, "", buildUrlWithQuery(""));
+      } else {
+        window.history.pushState({ ...base, campusSearch: "home" }, "", buildUrlWithQuery(""));
+      }
+      window.dispatchEvent(new Event("inu:guidechange"));
     } catch {
       // 무시
     }

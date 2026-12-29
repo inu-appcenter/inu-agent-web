@@ -307,12 +307,12 @@ export const AgentEmptyState: React.FC<AgentEmptyStateProps> = ({
                       </div>
                       <span
                         className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-                          snapshotOptIn ? "bg-primary" : "bg-surface-container-highest"
+                          snapshotOptIn ? "bg-primary" : "border border-outline bg-surface-container-highest"
                         }`}
                       >
                         <span
-                          className={`mt-1 block h-5 w-5 rounded-full bg-on-primary transition-transform ${
-                            snapshotOptIn ? "translate-x-6" : "translate-x-1"
+                          className={`mt-[3px] block h-5 w-5 rounded-full transition-transform ${
+                            snapshotOptIn ? "translate-x-6 bg-on-primary" : "translate-x-[3px] bg-outline"
                           }`}
                         />
                       </span>

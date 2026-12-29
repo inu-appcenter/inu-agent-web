@@ -277,23 +277,42 @@ export default function App() {
     return new URLSearchParams(window.location.search).has("guide");
   });
 
+  const clearGuideParam = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("guide")) return;
+    url.searchParams.delete("guide");
+    const base = window.history.state && typeof window.history.state === "object" ? { ...window.history.state } : {};
+    delete (base as Record<string, unknown>).guidePushed;
+    window.history.replaceState(base, "", url);
+    setHasGuideParam(false);
+    window.dispatchEvent(new Event("inu:guidechange"));
+  }, []);
+
   useEffect(() => {
     const syncGuideParam = () => {
       setHasGuideParam(new URLSearchParams(window.location.search).has("guide"));
     };
     window.addEventListener("popstate", syncGuideParam);
-    return () => window.removeEventListener("popstate", syncGuideParam);
+    window.addEventListener("inu:guidechange", syncGuideParam);
+    return () => {
+      window.removeEventListener("popstate", syncGuideParam);
+      window.removeEventListener("inu:guidechange", syncGuideParam);
+    };
   }, []);
+
+  // 입력창이 없는 화면(통합 검색·마감·할 일)에서는 스낵바가 이전 채팅방 입력창 높이만큼 뜨지 않게 초기화한다
+  useEffect(() => {
+    if (loopsOpen || searchOpen) {
+      document.documentElement.style.setProperty("--composer-h", "16px");
+    }
+  }, [loopsOpen, searchOpen]);
 
   // 대화가 시작되면 안내 화면 위치(?guide=)를 URL에서 지운다. 입력창으로 바로 물어본 경우도 포함.
   useEffect(() => {
     if (!hasMessages) return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("guide")) return;
-    url.searchParams.delete("guide");
-    window.history.replaceState(window.history.state, "", url);
-    setHasGuideParam(false);
-  }, [hasMessages]);
+    clearGuideParam();
+  }, [hasMessages, clearGuideParam]);
 
   const hasIframeParent =
     typeof window !== "undefined" && Boolean(window.parent) && window.parent !== window;
@@ -714,23 +733,26 @@ export default function App() {
   }, []);
 
   const handleOpenTimeline = useCallback(() => {
+    clearGuideParam();
     leaveSearch();
     setLoopsOpen(false);
     openAgentTimeline();
     setDrawerOpen(false);
-  }, [leaveSearch, openAgentTimeline]);
+  }, [clearGuideParam, leaveSearch, openAgentTimeline]);
 
   const handleOpenLoops = useCallback(() => {
+    clearGuideParam();
     leaveSearch();
     setLoopsOpen(true);
     setDrawerOpen(false);
-  }, [leaveSearch]);
+  }, [clearGuideParam, leaveSearch]);
 
   const handleOpenSearch = useCallback(() => {
+    clearGuideParam();
     setLoopsOpen(false);
     openSearch();
     setDrawerOpen(false);
-  }, [openSearch]);
+  }, [clearGuideParam, openSearch]);
 
   const handleAskFromSearch = useCallback(
     (prompt: string) => {
@@ -791,11 +813,13 @@ export default function App() {
     rooms,
     currentRoomId,
     onSelectRoom: (id: string) => {
+      clearGuideParam();
       leaveSearch();
       setLoopsOpen(false);
       handleSelectRoom(id);
     },
     onNewChat: () => {
+      clearGuideParam();
       leaveSearch();
       setLoopsOpen(false);
       handleNewChat();
@@ -840,12 +864,13 @@ export default function App() {
           }
           onOpenNav={() => setDrawerOpen(true)}
           onNewChat={() => {
+            clearGuideParam();
             leaveSearch();
             setLoopsOpen(false);
             handleNewChat();
           }}
           onOpenSettings={openSettings}
-          onOpenSearch={handleOpenSearch}
+          onOpenSearch={searchOpen ? undefined : handleOpenSearch}
           portal={portalSession}
           onCloseFloating={
             isFloatingMode

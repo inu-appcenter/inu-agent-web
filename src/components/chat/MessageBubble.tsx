@@ -356,7 +356,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   if (isUser) {
     return (
       <div id={`msg-${message.id}`} className="mb-8 flex w-full justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-[20px] rounded-br-shape-xs bg-primary-container px-4 py-2.5 text-body-lg text-on-primary-container [word-break:keep-all] medium:max-w-[70%]">
+        <div className="min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] rounded-br-shape-xs bg-primary-container px-4 py-2.5 text-body-lg text-on-primary-container [overflow-wrap:anywhere] [word-break:keep-all] medium:max-w-[70%]">
           {message.content}
         </div>
       </div>
@@ -502,7 +502,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 href={resolveWebHref(act.url)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="state-layer inline-flex h-9 items-center rounded-full border border-outline-variant bg-surface-container-low px-3.5 text-label-md text-on-surface transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+                className="state-layer inline-flex h-10 items-center rounded-full border border-outline-variant bg-surface-container-low px-4 text-label-md text-on-surface transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
               >
                 {act.label}
               </a>
@@ -511,7 +511,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 key={`${act.label}-${idx}`}
                 type="button"
                 onClick={() => onChipClick?.(act.prompt!)}
-                className="state-layer inline-flex h-9 items-center rounded-full bg-secondary-container px-3.5 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+                className="state-layer inline-flex h-10 items-center rounded-full bg-secondary-container px-4 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
               >
                 {act.label}
               </button>
@@ -529,7 +529,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 const firstLine = (message.content || "").split("\n")[0].trim().slice(0, 32);
                 onReplyProactive(firstLine ? `"${firstLine}" 관련해서 ` : "");
               }}
-              className="state-layer h-8 rounded-full bg-secondary-container px-3 text-label-md text-on-secondary-container"
+              className="state-layer h-10 rounded-full bg-secondary-container px-4 text-label-md text-on-secondary-container"
             >
               답장
             </button>
@@ -539,7 +539,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             disabled={message.feedback === "HELPFUL"}
             onClick={() => onProactiveFeedback(message.serverMessageId!, "HELPFUL", message.sourceType)}
             className={cn(
-              "state-layer h-8 rounded-full border px-3 text-label-md",
+              "state-layer h-10 rounded-full border px-4 text-label-md",
               message.feedback === "HELPFUL"
                 ? "border-primary bg-primary-container text-on-primary-container"
                 : "border-outline-variant text-on-surface-variant",
@@ -552,7 +552,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             disabled={message.feedback === "DISMISSED"}
             onClick={() => onProactiveFeedback(message.serverMessageId!, "DISMISSED", message.sourceType)}
             className={cn(
-              "state-layer h-8 rounded-full border px-3 text-label-md",
+              "state-layer h-10 rounded-full border px-4 text-label-md",
               message.feedback === "DISMISSED"
                 ? "border-outline text-on-surface-variant opacity-60"
                 : "border-outline-variant text-on-surface-variant",
@@ -565,7 +565,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             disabled={message.feedback === "MUTE_TOPIC"}
             onClick={() => onProactiveFeedback(message.serverMessageId!, "MUTE_TOPIC", message.sourceType)}
             className={cn(
-              "state-layer h-8 rounded-full border px-3 text-label-md",
+              "state-layer h-10 rounded-full border px-4 text-label-md",
               message.feedback === "MUTE_TOPIC"
                 ? "border-outline text-on-surface-variant opacity-60"
                 : "border-outline-variant text-on-surface-variant",

@@ -144,7 +144,7 @@ export const OpenLoopsView: React.FC<OpenLoopsViewProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {dday && (
-                        <span className="inline-block rounded-full bg-primary-container px-2.5 py-0.5 text-label-sm font-medium tabular-nums text-on-primary-container">
+                        <span className="inline-block rounded-full bg-primary-container px-2.5 py-0.5 text-label-md font-medium tabular-nums text-on-primary-container">
                           {dday}
                         </span>
                       )}
@@ -157,7 +157,7 @@ export const OpenLoopsView: React.FC<OpenLoopsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onAskAgent(`"${item.title}" 일정과 신청 방법 자세히 알려줘`)}
-                      className="state-layer h-9 rounded-full bg-secondary-container px-3.5 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+                      className="state-layer h-10 rounded-full bg-secondary-container px-4 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
                     >
                       챗불이에게 묻기
                     </button>
@@ -165,7 +165,7 @@ export const OpenLoopsView: React.FC<OpenLoopsViewProps> = ({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void markDone(item.id)}
-                      className="state-layer h-9 rounded-full border border-outline-variant px-3.5 text-label-md text-on-surface transition-[transform,opacity] duration-150 active:scale-[0.97] disabled:opacity-60 motion-reduce:transition-none"
+                      className="state-layer h-10 rounded-full border border-outline-variant px-4 text-label-md text-on-surface transition-[transform,opacity] duration-150 active:scale-[0.97] disabled:opacity-60 motion-reduce:transition-none"
                     >
                       {isBusy ? "처리 중..." : "완료"}
                     </button>

@@ -107,10 +107,47 @@ export const NavigationPanel: React.FC<NavigationPanelProps> = ({
 
   useEffect(() => {
     if (!isModal || !open) return;
-    panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose?.();
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const panel = panelRef.current;
+    panel?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+
+    const getFocusable = () => {
+      if (!panel) return [];
+      return Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null);
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose?.();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = getFocusable();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || !panel?.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !panel?.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (prevFocus && document.contains(prevFocus)) {
+        requestAnimationFrame(() => prevFocus.focus());
+      }
+    };
   }, [isModal, open, onClose]);
 
   if (variant === "rail") {
@@ -317,7 +354,7 @@ const PanelContents: React.FC<
             <Bell className="h-5 w-5 shrink-0" />
             <span className="flex-1 text-left truncate">에이전트</span>
             {unreadProactiveCount > 0 && (
-              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium text-on-primary tabular-nums">
+              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-label-md font-medium text-on-primary tabular-nums">
                 {unreadProactiveCount > 99 ? "99+" : unreadProactiveCount}
               </span>
             )}

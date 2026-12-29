@@ -39,9 +39,13 @@ function useGuideRoute() {
   const [route, setRoute] = useState<string | null>(read);
 
   useEffect(() => {
-    const onPop = () => setRoute(read());
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    const sync = () => setRoute(read());
+    window.addEventListener("popstate", sync);
+    window.addEventListener("inu:guidechange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("inu:guidechange", sync);
+    };
   }, []);
 
   const urlFor = (next: string | null) => {
@@ -52,7 +56,9 @@ function useGuideRoute() {
   };
 
   const go = useCallback((next: string) => {
-    window.history.pushState({ guidePushed: true }, "", urlFor(next));
+    const base = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+    window.history.pushState({ ...base, guidePushed: true }, "", urlFor(next));
+    window.dispatchEvent(new Event("inu:guidechange"));
     setRoute(next);
   }, []);
 
@@ -62,7 +68,11 @@ function useGuideRoute() {
       window.history.back();
       return;
     }
-    window.history.replaceState(null, "", urlFor(parent));
+    const base = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+    const nextState = { ...base } as Record<string, unknown>;
+    delete nextState.guidePushed;
+    window.history.replaceState(nextState, "", urlFor(parent));
+    window.dispatchEvent(new Event("inu:guidechange"));
     setRoute(parent);
   }, []);
 
@@ -162,7 +172,7 @@ const Welcome: React.FC<{
             <div className="flex items-center gap-2">
               <span className="text-title-sm text-on-surface">에이전트</span>
               {isAgentActive && unreadProactiveCount > 0 && (
-                <span className="rounded-full bg-primary px-2 py-0.5 text-label-sm font-medium tabular-nums text-on-primary">
+                <span className="rounded-full bg-primary px-2 py-0.5 text-label-md font-medium tabular-nums text-on-primary">
                   {unreadProactiveCount}
                 </span>
               )}

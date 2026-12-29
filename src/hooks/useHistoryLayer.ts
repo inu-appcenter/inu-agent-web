@@ -1,6 +1,51 @@
 import { useEffect, useRef } from "react";
 
 const closingLayers = new Set<string>();
+let drainScheduled = false;
+
+/** 다른 라우트(예: 통합 검색)가 layer를 교체하며 열릴 때 대기 중인 history.back()을 취소한다 */
+export function cancelPendingLayerBack(layerKey?: string) {
+  if (layerKey) {
+    closingLayers.delete(layerKey);
+    return;
+  }
+  closingLayers.clear();
+}
+
+/**
+ * 닫히는 레이어가 1개 이상 쌓였을 때, 현재 history.state.layer가 closingLayers에 속하면
+ * popstate를 기다리지 않고 한 번씩 되돌려 잔류 스택(session + drawer 동시 종료 등)을 정리한다.
+ */
+function scheduleDrainClosingLayers() {
+  if (drainScheduled) return;
+  drainScheduled = true;
+  queueMicrotask(() => {
+    drainScheduled = false;
+    if (closingLayers.size === 0) return;
+    const st = window.history.state as { layer?: string; campusSearch?: string } | null;
+    const currentLayer = st?.layer;
+    // 통합 검색이 기존 레이어를 교체하며 열린 경우(st.campusSearch && !st.layer)에만 뒤로가기를 생략한다.
+    // 검색 위에 열린 모달(drawer/settings)이 닫힐 때는 st.layer === key이므로 정상적으로 back()해야 한다.
+    if (st?.campusSearch && !currentLayer) {
+      closingLayers.clear();
+      return;
+    }
+    if (!currentLayer || !closingLayers.has(currentLayer)) {
+      closingLayers.clear();
+      return;
+    }
+    // 아직 닫혀야 할 레이어가 더 있으면 popstate 뒤 연쇄로 나머지 하나도 정리한다
+    closingLayers.delete(currentLayer);
+    if (closingLayers.size > 0) {
+      const onDrainPop = () => {
+        window.removeEventListener("popstate", onDrainPop);
+        scheduleDrainClosingLayers();
+      };
+      window.addEventListener("popstate", onDrainPop);
+    }
+    window.history.back();
+  });
+}
 
 /**
  * 드로어·설정처럼 화면 위에 겹치는 층을 브라우저 history 한 칸으로 다룬다.
@@ -18,21 +63,18 @@ export function useHistoryLayer(open: boolean, onClose: () => void, key: string)
       if (pushedRef.current) {
         pushedRef.current = false;
         closingLayers.add(key);
-        queueMicrotask(() => {
-          if (!closingLayers.has(key)) return;
-          closingLayers.delete(key);
-          if ((window.history.state as { layer?: string } | null)?.layer === key) {
-            window.history.back();
-          }
-        });
+        scheduleDrainClosingLayers();
       }
       return;
     }
 
-    const currentLayer = (window.history.state as { layer?: string } | null)?.layer;
+    const st = window.history.state as { layer?: string; campusSearch?: string } | null;
+    const currentLayer = st?.layer;
     if (currentLayer && closingLayers.has(currentLayer)) {
       closingLayers.delete(currentLayer);
       window.history.replaceState({ ...(window.history.state ?? {}), layer: key }, "");
+    } else if (st?.campusSearch) {
+      window.history.pushState({ ...(window.history.state ?? {}), layer: key }, "");
     } else {
       window.history.pushState({ ...(window.history.state ?? {}), layer: key }, "");
     }

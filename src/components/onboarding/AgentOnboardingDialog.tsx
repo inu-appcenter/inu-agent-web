@@ -222,9 +222,9 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
                   className={cn(
                     "relative flex items-center gap-3.5 rounded-2xl px-4 py-3.5 transition-[background-color,opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                     status === "done"
-                      ? "bg-primary-container/40"
+                      ? "bg-primary-container"
                       : status === "error"
-                        ? "bg-error-container/50"
+                        ? "bg-error-container"
                         : status === "connecting"
                           ? "bg-surface-container"
                           : "bg-surface-container-low",
@@ -281,7 +281,7 @@ export const AgentOnboardingDialog: React.FC<AgentOnboardingDialogProps> = ({
                       disabled={busy || phase === "done"}
                       onClick={() => toggleTag(tag)}
                       className={cn(
-                        "state-layer h-9 rounded-full border px-3.5 text-label-lg transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none",
+                        "state-layer h-10 rounded-full border px-4 text-label-lg transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none",
                         active
                           ? "border-primary bg-primary-container text-on-primary-container"
                           : "border-outline-variant text-on-surface-variant",
