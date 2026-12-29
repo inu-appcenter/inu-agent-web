@@ -315,7 +315,29 @@
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
-.chat-markdown .table-scroll table { margin: 0; }
+.chat-markdown .table-scroll table {
+  margin: 0;
+  width: max-content;
+  min-width: 100%;
+}
+.chat-markdown .table-scroll td {
+  white-space: nowrap;
+}
+
+/* 검색 입력창 기본 취소 버튼 숨김 (커스텀 X 버튼과 중복 방지) */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 
 /* 에이전트 순차 연결 체크 패스 및 완료 팝 모션 */
 @keyframes onboardingCheckDraw {

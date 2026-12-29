@@ -59,7 +59,11 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function renderHighlighted(text: string, terms: string[]): React.ReactNode {
+function renderHighlighted(
+  text: string,
+  terms: string[],
+  variant: "title" | "snippet" = "snippet",
+): React.ReactNode {
   const unique = Array.from(new Set(terms.map((t) => t.trim()).filter((t) => t.length >= 2)));
   if (!text || unique.length === 0) return text;
   const pattern = unique
@@ -69,9 +73,13 @@ function renderHighlighted(text: string, terms: string[]): React.ReactNode {
   if (!pattern) return text;
   const regex = new RegExp(`(${pattern})`, "gi");
   const lowerSet = new Set(unique.map((t) => t.toLowerCase()));
+  const markClass =
+    variant === "title"
+      ? "bg-transparent font-bold text-primary underline decoration-primary/50 decoration-2 underline-offset-4"
+      : "bg-transparent font-semibold text-on-surface";
   return text.split(regex).map((part, idx) =>
     lowerSet.has(part.toLowerCase()) ? (
-      <mark key={idx} className="rounded bg-primary-container/80 px-0.5 text-on-primary-container">
+      <mark key={idx} className={markClass}>
         {part}
       </mark>
     ) : (
@@ -226,17 +234,17 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
     return response.highlight_terms.filter((t) => !rawLower.includes(t.toLowerCase())).slice(0, 2);
   }, [response, activeQuery]);
 
-  return (
-    <div
-      ref={scrollRef}
-      data-scroll-root
-      style={{
-        paddingTop: "calc(72px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))",
-        paddingBottom: "calc(48px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
-      }}
-      className="flex w-full flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 medium:px-6"
-    >
-      {!hasSearched ? (
+  if (!hasSearched) {
+    return (
+      <div
+        ref={scrollRef}
+        data-scroll-root
+        style={{
+          paddingTop: "calc(72px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))",
+          paddingBottom: "calc(48px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
+        }}
+        className="flex w-full flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 medium:px-6"
+      >
         <div className="flex w-full max-w-reading flex-1 flex-col justify-center pb-20 pt-8">
           <div className="mb-7 text-center">
             <h2 className="text-display-sm font-bold tracking-[-0.02em] text-on-surface">
@@ -267,7 +275,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                     inputRef.current?.focus();
                   }}
                   aria-label="검색어 지우기"
-                  className="state-layer flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                  className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -288,7 +296,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                 <button
                   type="button"
                   onClick={clearAllRecent}
-                  className="text-label-md text-on-surface-variant hover:text-on-surface"
+                  className="inline-flex min-h-10 items-center px-2 text-label-md text-on-surface-variant hover:text-on-surface"
                 >
                   모두 지우기
                 </button>
@@ -297,12 +305,12 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                 {recentQueries.map((q) => (
                   <div
                     key={q}
-                    className="inline-flex h-9 max-w-full items-center rounded-full bg-surface-container-low pl-3.5 pr-1 text-body-md text-on-surface"
+                    className="inline-flex h-10 max-w-full items-center rounded-full bg-surface-container-low pl-4 pr-0 text-body-md text-on-surface"
                   >
                     <button
                       type="button"
                       onClick={() => onSubmitQuery(q)}
-                      className="truncate pr-1 hover:underline"
+                      className="min-h-10 truncate pr-1 hover:underline"
                     >
                       {q}
                     </button>
@@ -310,7 +318,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                       type="button"
                       onClick={() => removeRecent(q)}
                       aria-label={`${q} 삭제`}
-                      className="state-layer flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                      className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -336,62 +344,77 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
             </div>
           </section>
         </div>
-      ) : (
-        <div className="w-full max-w-reading">
-          <div className="sticky top-0 z-10 -mx-4 bg-surface/95 px-4 pb-3 pt-2 backdrop-blur-md medium:-mx-6 medium:px-6">
-            <form onSubmit={handleSubmit} role="search" className="flex w-full items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onResetToHome}
-                aria-label="검색 처음으로"
-                title="검색 처음으로"
-                className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-              <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-primary/50">
-                <Search className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden />
-                <input
-                  ref={inputRef}
-                  type="search"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="검색어 입력"
-                  aria-label="인천대학교 통합 검색어"
-                  className="min-w-0 flex-1 bg-transparent text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
-                />
-                {input && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInput("");
-                      inputRef.current?.focus();
-                    }}
-                    aria-label="검색어 지우기"
-                    className="state-layer flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="state-layer h-9 shrink-0 rounded-full bg-primary px-4 text-label-md text-on-primary"
-                >
-                  검색
-                </button>
-              </div>
-            </form>
+      </div>
+    );
+  }
 
-            {resultSites.length > 0 && (
-              <div className="mt-2.5 flex gap-2 overflow-x-auto pb-0.5 no-scrollbar" aria-label="결과 내 사이트 필터">
+  return (
+    <div className="flex w-full flex-1 flex-col overflow-hidden">
+      {/* 상단 검색바·필터 영역을 독립 고정해 결과 목록이 앱바와 검색바 사이로 비쳐 올라오지 않게 한다 */}
+      <div
+        className="shrink-0 border-b border-outline-variant/50 bg-surface px-4 pb-3 medium:px-6"
+        style={{
+          paddingTop: "calc(76px + var(--native-safe-area-inset-top, env(safe-area-inset-top, 0px)))",
+        }}
+      >
+        <div className="mx-auto w-full max-w-reading">
+          <form onSubmit={handleSubmit} role="search" className="flex w-full items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onResetToHome}
+              aria-label="검색 처음으로"
+              title="검색 처음으로"
+              className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full bg-surface-container-high pl-4 pr-1 focus-within:ring-2 focus-within:ring-primary/50">
+              <Search className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden />
+              <input
+                ref={inputRef}
+                type="search"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="검색어 입력"
+                aria-label="인천대학교 통합 검색어"
+                className="min-w-0 flex-1 bg-transparent text-body-lg text-on-surface outline-none placeholder:text-on-surface-variant"
+              />
+              {input && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInput("");
+                    inputRef.current?.focus();
+                  }}
+                  aria-label="검색어 지우기"
+                  className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="state-layer h-10 shrink-0 rounded-full bg-primary px-4 text-label-md text-on-primary"
+              >
+                검색
+              </button>
+            </div>
+          </form>
+
+          {resultSites.length > 0 && (
+            <div className="relative mt-2.5">
+              <div
+                className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5 pr-8"
+                aria-label="결과 내 사이트 필터"
+              >
                 <button
                   type="button"
                   onClick={() => setResultFilterSite(null)}
                   className={cn(
-                    "state-layer h-8 shrink-0 rounded-full px-3 text-label-md transition-colors",
+                    "state-layer h-10 shrink-0 rounded-full border px-4 text-label-md transition-colors whitespace-nowrap",
                     resultFilterSite === null
-                      ? "bg-secondary-container text-on-secondary-container"
-                      : "bg-surface-container text-on-surface-variant",
+                      ? "border-transparent bg-secondary-container text-on-secondary-container"
+                      : "border-outline-variant/70 bg-transparent text-on-surface-variant",
                   )}
                 >
                   전체 ({response?.count ?? 0})
@@ -404,10 +427,10 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                       type="button"
                       onClick={() => setResultFilterSite(active ? null : siteName)}
                       className={cn(
-                        "state-layer h-8 shrink-0 rounded-full px-3 text-label-md transition-colors whitespace-nowrap",
+                        "state-layer h-10 shrink-0 rounded-full border px-4 text-label-md transition-colors whitespace-nowrap",
                         active
-                          ? "bg-secondary-container text-on-secondary-container"
-                          : "bg-surface-container text-on-surface-variant",
+                          ? "border-transparent bg-secondary-container text-on-secondary-container"
+                          : "border-outline-variant/70 bg-transparent text-on-surface-variant",
                       )}
                     >
                       {siteName} ({count})
@@ -415,8 +438,24 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                   );
                 })}
               </div>
-            )}
-          </div>
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-surface to-transparent"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div
+        ref={scrollRef}
+        data-scroll-root
+        style={{
+          paddingBottom: "calc(48px + var(--native-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
+        }}
+        className="flex w-full flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 pt-2 medium:px-6"
+      >
+        <div className="w-full max-w-reading">
 
           {loading && (
             <div className="mt-4 divide-y divide-outline-variant/30" role="status" aria-label="검색 중">
@@ -506,7 +545,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                       className="group mt-1.5 inline-flex max-w-full items-start gap-1 break-words text-title-md font-semibold text-primary underline-offset-4 hover:underline"
                     >
                       <span className="min-w-0">
-                        {renderHighlighted(item.title, response.highlight_terms)}
+                        {renderHighlighted(item.title, response.highlight_terms, "title")}
                       </span>
                       <ArrowUpRight
                         className="mt-1 h-4 w-4 shrink-0 opacity-60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:opacity-100"
@@ -516,7 +555,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
 
                     {item.snippet && (
                       <p className="mt-1.5 line-clamp-2 break-words text-body-md text-on-surface-variant">
-                        {renderHighlighted(item.snippet, response.highlight_terms)}
+                        {renderHighlighted(item.snippet, response.highlight_terms, "snippet")}
                       </p>
                     )}
 
@@ -524,7 +563,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAskAbout(item)}
-                        className="state-layer h-8 rounded-full bg-secondary-container px-3.5 text-label-md text-on-secondary-container"
+                        className="state-layer h-10 rounded-full bg-secondary-container px-4 text-label-md text-on-secondary-container"
                       >
                         챗불이로 요약
                       </button>
@@ -564,7 +603,7 @@ export const CampusSearchView: React.FC<CampusSearchViewProps> = ({
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

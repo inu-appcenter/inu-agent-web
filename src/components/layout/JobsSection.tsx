@@ -79,7 +79,7 @@ export const JobsSection: React.FC<{ open: boolean; api?: JobsApi; onAskDelete: 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-body-lg text-on-surface">{job.goal || job.title}</p>
-                    <span className="rounded-md bg-surface-container-highest px-2 py-0.5 text-label-sm text-on-surface-variant">
+                    <span className="rounded-md bg-surface-container-highest px-2 py-0.5 text-label-md text-on-surface-variant">
                       {executionSideLabel(job)}
                     </span>
                   </div>
@@ -98,18 +98,22 @@ export const JobsSection: React.FC<{ open: boolean; api?: JobsApi; onAskDelete: 
                   aria-label={`${job.goal || job.title} ${job.enabled ? "끄기" : "켜기"}`}
                   disabled={busy}
                   onClick={() => void act(job, () => api.toggle(job.id, !job.enabled))}
-                  className={cn(
-                    "relative mt-1 h-8 w-[52px] shrink-0 rounded-full border-2 transition-colors disabled:opacity-60",
-                    job.enabled ? "border-primary bg-primary" : "border-outline bg-surface-container-highest",
-                  )}
+                  className="relative flex h-11 w-[52px] shrink-0 items-center justify-center rounded-full disabled:opacity-60"
                 >
                   <span
                     aria-hidden
                     className={cn(
-                      "absolute top-1/2 -translate-y-1/2 rounded-full transition-all",
-                      job.enabled ? "left-[22px] h-6 w-6 bg-on-primary" : "left-[4px] h-4 w-4 bg-outline",
+                      "relative block h-8 w-[52px] rounded-full border-2 transition-colors",
+                      job.enabled ? "border-primary bg-primary" : "border-outline bg-surface-container-highest",
                     )}
-                  />
+                  >
+                    <span
+                      className={cn(
+                        "absolute top-1/2 -translate-y-1/2 rounded-full transition-all",
+                        job.enabled ? "left-[22px] h-6 w-6 bg-on-primary" : "left-[4px] h-4 w-4 bg-outline",
+                      )}
+                    />
+                  </span>
                 </button>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">

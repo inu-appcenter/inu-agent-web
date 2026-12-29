@@ -303,7 +303,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                 disabled={saving}
                 onClick={() => toggleTag(tag)}
                 className={cn(
-                  "state-layer h-9 rounded-full border px-3.5 text-label-lg transition-colors",
+                  "state-layer h-10 rounded-full border px-4 text-label-lg transition-colors",
                   active
                     ? "border-primary bg-primary-container text-on-primary-container"
                     : "border-outline-variant text-on-surface-variant",
@@ -335,7 +335,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                 type="time"
                 value={profile.quietStart}
                 onChange={(e) => void updateProfile({ quietStart: e.target.value })}
-                className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+                className="h-10 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
               />
             </div>
             <div className="flex items-center justify-between gap-4">
@@ -347,7 +347,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                 type="time"
                 value={profile.quietEnd}
                 onChange={(e) => void updateProfile({ quietEnd: e.target.value })}
-                className="h-9 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
+                className="h-10 rounded-lg border border-outline bg-transparent px-2.5 text-body-md text-on-surface tabular-nums"
               />
             </div>
           </>
@@ -360,7 +360,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             id="max-daily-proactive"
             value={profile.maxDailyProactive}
             onChange={(e) => void updateProfile({ maxDailyProactive: Number(e.target.value) })}
-            className="h-9 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface tabular-nums"
+            className="h-10 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface tabular-nums"
           >
             {[0, 1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>
@@ -377,7 +377,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             id="autonomy-level"
             value={profile.autonomyLevel || "confirm_all"}
             onChange={(e) => void updateProfile({ autonomyLevel: e.target.value as AutonomyLevel })}
-            className="h-9 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface"
+            className="h-10 rounded-lg border border-outline bg-surface px-2.5 text-body-md text-on-surface"
           >
             <option value="confirm_all">변경 전 항상 물어보기</option>
             <option value="auto_safe">조회 자동, 변경 전 확인</option>
@@ -401,17 +401,22 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
               aria-checked={Boolean(profile.campusSnapshotOptIn)}
               disabled={saving}
               onClick={() => void updateProfile({ campusSnapshotOptIn: !profile.campusSnapshotOptIn })}
-              className={cn(
-                "flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors",
-                profile.campusSnapshotOptIn ? "bg-primary" : "bg-surface-container-highest",
-              )}
+              className="relative -my-2 flex h-11 w-12 shrink-0 items-center justify-center rounded-full"
             >
               <span
+                aria-hidden
                 className={cn(
-                  "block h-5 w-5 rounded-full bg-on-primary transition-transform",
-                  profile.campusSnapshotOptIn ? "translate-x-5" : "translate-x-0",
+                  "flex h-7 w-12 items-center rounded-full p-1 transition-colors",
+                  profile.campusSnapshotOptIn ? "bg-primary" : "border border-outline bg-surface-container-highest",
                 )}
-              />
+              >
+                <span
+                  className={cn(
+                    "block h-5 w-5 rounded-full transition-transform",
+                    profile.campusSnapshotOptIn ? "translate-x-5 bg-on-primary" : "translate-x-0 bg-outline",
+                  )}
+                />
+              </span>
             </button>
           </div>
           {profile.campusSnapshotOptIn && (
@@ -427,7 +432,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                     type="button"
                     disabled={syncingSnapshot}
                     onClick={() => void handleManualSnapshotSync()}
-                    className="state-layer h-8 rounded-full border border-outline px-3 text-label-md text-on-surface disabled:opacity-50"
+                    className="state-layer h-10 rounded-full border border-outline px-4 text-label-md text-on-surface disabled:opacity-50"
                   >
                     {syncingSnapshot ? "동기화 중..." : "지금 동기화"}
                   </button>
@@ -443,7 +448,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                       })
                       .catch(() => snackbar({ message: "스냅샷을 지우지 못했어요." }));
                   }}
-                  className="state-layer h-8 rounded-full px-2.5 text-label-md text-error"
+                  className="state-layer h-10 rounded-full px-3 text-label-md text-error"
                 >
                   동기화된 학사 스냅샷 삭제
                 </button>
@@ -462,7 +467,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                 key={topic}
                 type="button"
                 onClick={() => handleRemoveMutedTopic(topic)}
-                className="state-layer inline-flex h-8 items-center gap-1 rounded-full border border-outline-variant px-3 text-label-md text-on-surface-variant"
+                className="state-layer inline-flex h-10 items-center gap-1.5 rounded-full border border-outline-variant px-3.5 text-label-md text-on-surface-variant"
                 aria-label={`${topic} 차단 해제`}
               >
                 <span>{topic}</span>
@@ -480,7 +485,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
             <button
               type="button"
               onClick={() => setConfirmDeleteAll(true)}
-              className="state-layer rounded-full px-3 py-1 text-label-md text-error"
+              className="state-layer h-10 rounded-full px-3 text-label-md text-error"
             >
               전체 삭제
             </button>
@@ -490,14 +495,14 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteAll(false)}
-                className="state-layer rounded-full px-2.5 py-1 text-label-md text-on-surface-variant"
+                className="state-layer h-10 rounded-full px-3 text-label-md text-on-surface-variant"
               >
                 취소
               </button>
               <button
                 type="button"
                 onClick={() => void handleClearMemories()}
-                className="state-layer rounded-full bg-error px-3 py-1 text-label-md text-on-error"
+                className="state-layer h-10 rounded-full bg-error px-4 text-label-md text-on-error"
               >
                 지우기
               </button>
@@ -542,12 +547,12 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                         if (e.key === "Escape") setEditingMemoryId(null);
                       }}
                       maxLength={200}
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-primary bg-transparent px-2.5 text-body-md text-on-surface outline-none"
+                      className="h-10 min-w-0 flex-1 rounded-lg border border-primary bg-transparent px-2.5 text-body-md text-on-surface outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => void handleSaveMemoryEdit(mem.id)}
-                      className="state-layer h-8 shrink-0 rounded-full bg-primary px-3 text-label-md text-on-primary"
+                      className="state-layer h-10 shrink-0 rounded-full bg-primary px-4 text-label-md text-on-primary"
                     >
                       저장
                     </button>
@@ -556,7 +561,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                   <div className="min-w-0 flex-1">
                     <span className="break-words text-body-md text-on-surface">{mem.factText}</span>
                     {mem.source && mem.source !== "MANUAL" && (
-                      <span className="ml-2 inline-flex rounded-full bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant">
+                      <span className="ml-2 inline-flex rounded-full bg-surface-container px-2 py-0.5 text-label-md text-on-surface-variant">
                         자동 기억
                       </span>
                     )}
@@ -570,7 +575,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                       setEditingMemoryId(mem.id);
                       setEditingMemoryText(mem.factText);
                     }}
-                    className="state-layer flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                    className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
@@ -579,7 +584,7 @@ export const PersonalizationSection: React.FC<PersonalizationSectionProps> = ({
                   type="button"
                   aria-label="기억 삭제"
                   onClick={() => void handleDeleteMemory(mem.id)}
-                  className="state-layer flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+                  className="state-layer flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -656,17 +661,22 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ label, description, checked, disa
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn(
-        "relative mt-0.5 h-7 w-12 shrink-0 rounded-full transition-colors",
-        checked ? "bg-primary" : "bg-surface-container-highest",
-      )}
+      className="relative -my-1.5 flex h-11 w-12 shrink-0 items-center justify-center rounded-full"
     >
       <span
+        aria-hidden
         className={cn(
-          "absolute top-1 h-5 w-5 rounded-full bg-surface transition-transform",
-          checked ? "left-6" : "left-1",
+          "relative block h-7 w-12 rounded-full transition-colors",
+          checked ? "bg-primary" : "border border-outline bg-surface-container-highest",
         )}
-      />
+      >
+        <span
+          className={cn(
+            "absolute top-[3px] h-5 w-5 rounded-full transition-transform",
+            checked ? "left-[23px] bg-on-primary" : "left-[3px] bg-outline",
+          )}
+        />
+      </span>
     </button>
   </label>
 );

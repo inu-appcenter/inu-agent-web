@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { ArrowLeft, Check, ExternalLink, Monitor, Moon, Sun, X } from "lucide-react";
 import type { ThemePreference } from "../../hooks/useThemePreference";
 import type { ExtensionSessionState } from "../../hooks/useExtensionSession";
@@ -530,30 +530,33 @@ export const ConfirmDialog: React.FC<{
   confirmLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
-}> = ({ open, title, body, confirmLabel, onCancel, onConfirm }) => (
-  <Dialog open={open} onClose={onCancel} labelledBy="confirm-title" className="w-[min(400px,calc(100vw-48px))]">
-    <div className="p-6">
-      <h2 id="confirm-title" className="text-headline-sm text-on-surface">
-        {title}
-      </h2>
-      <p className="mt-4 text-body-md text-on-surface-variant">{body}</p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          autoFocus
-          className="state-layer h-10 rounded-full px-4 text-label-lg text-primary"
-        >
-          취소
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="state-layer h-10 rounded-full px-4 text-label-lg text-error"
-        >
-          {confirmLabel}
-        </button>
+}> = ({ open, title, body, confirmLabel, onCancel, onConfirm }) => {
+  const titleId = useId();
+  return (
+    <Dialog open={open} onClose={onCancel} labelledBy={titleId} className="w-[min(400px,calc(100vw-48px))]">
+      <div className="p-6">
+        <h2 id={titleId} className="text-headline-sm text-on-surface">
+          {title}
+        </h2>
+        <p className="mt-4 text-body-md text-on-surface-variant">{body}</p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            autoFocus
+            className="state-layer h-10 rounded-full px-4 text-label-lg text-primary"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="state-layer h-10 rounded-full px-4 text-label-lg text-error"
+          >
+            {confirmLabel}
+          </button>
+        </div>
       </div>
-    </div>
-  </Dialog>
-);
+    </Dialog>
+  );
+};
