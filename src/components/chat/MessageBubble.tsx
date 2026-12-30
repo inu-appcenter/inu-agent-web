@@ -106,15 +106,159 @@ const ensureHttpScheme = (url: string) => {
  * 마크다운 링크 및 URL 정규표현식
  */
 const COMBINED_LINK_REGEX =
-  /\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s가-힣\]()<>"]+)|(?<![a-zA-Z0-9@/.])((?:www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?:\/[^\s가-힣\]()<>"]*)?|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.(?:inu\.ac\.kr|ac\.kr|co\.kr|go\.kr|or\.kr|re\.kr|kr|com|org|net|edu|gov|io|ai|app|me|info|biz|site|xyz|dev|page|gle|gl)(?:\/[^\s가-힣\]()<>"]*)?))/g;
+  /\[([^\]]*)\]\((https?:\/\/[^\s\u0000)]+)\)|(https?:\/\/[^\s\u0000가-힣\]()<>"]+)|(?<![a-zA-Z0-9@/.])((?:www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?:\/[^\s\u0000가-힣\]()<>"]*)?|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.(?:inu\.ac\.kr|ac\.kr|co\.kr|go\.kr|or\.kr|re\.kr|kr|com|org|net|edu|gov|io|ai|app|me|info|biz|site|xyz|dev|page|gle|gl)(?:\/[^\s\u0000가-힣\]()<>"]*)?))/gi;
+
+const UNLINKED_HOST_RE = /^(?:https?:\/\/)?(?:www\.)?(?:sugang|cyber)\.inu\.ac\.kr\.?(?=[/:?#\\]|$)/i;
+const isUnlinkedUrl = (raw?: string): boolean => {
+  const s = (raw || "").trim();
+  if (!s) return false;
+  if (/^(?:mailto|tel):/i.test(s)) return false;
+  if (s.startsWith("/") && !s.startsWith("//")) return false;
+  if (UNLINKED_HOST_RE.test(s)) return true;
+  try {
+    const normalized = s.startsWith("//") ? `https:${s}` : /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/\.$/, "");
+    return host === "sugang.inu.ac.kr" || host === "www.sugang.inu.ac.kr" || host === "cyber.inu.ac.kr" || host === "www.cyber.inu.ac.kr";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * CommonMark 펜스(```/````/~~~)·미종결 펜스·다중 백틱 인라인 코드를
+ * O(n) 선형 시간으로 치환해 링크/태그 정규식 오염을 막는다.
+ */
+const maskCodeRegions = (raw: string, prefix: string, store: string[]): string => {
+  const push = (segment: string) => {
+    const token = `${prefix}${store.length}\u0000`;
+    store.push(segment);
+    return token;
+  };
+  const hasOddBackslashesBefore = (s: string, pos: number): boolean => {
+    let count = 0;
+    for (let k = pos - 1; k >= 0 && s[k] === "\\"; k--) count++;
+    return count % 2 === 1;
+  };
+  const maskInlineCode = (line: string): string => {
+    const byLen = new Map<number, number[]>();
+    const runLenAt = new Map<number, number>();
+    let p = 0;
+    while (p < line.length) {
+      if (line[p] !== "`") {
+        p++;
+        continue;
+      }
+      let end = p;
+      while (end < line.length && line[end] === "`") end++;
+      const len = end - p;
+      let list = byLen.get(len);
+      if (!list) {
+        list = [];
+        byLen.set(len, list);
+      }
+      list.push(p);
+      runLenAt.set(p, len);
+      p = end;
+    }
+    if (byLen.size === 0) return line;
+
+    const cursorByLen = new Map<number, number>();
+    let out = "";
+    let i = 0;
+    while (i < line.length) {
+      if (line[i] !== "`") {
+        out += line[i++];
+        continue;
+      }
+      if (hasOddBackslashesBefore(line, i)) {
+        out += "`";
+        i++;
+        continue;
+      }
+      const tickLen = runLenAt.get(i) ?? (() => {
+        let e = i;
+        while (e < line.length && line[e] === "`") e++;
+        return e - i;
+      })();
+      const openEnd = i + tickLen;
+      const list = byLen.get(tickLen);
+      let closeStart = -1;
+      if (list) {
+        let idx = cursorByLen.get(tickLen) ?? 0;
+        while (idx < list.length && list[idx] < openEnd) idx++;
+        cursorByLen.set(tickLen, idx);
+        if (idx < list.length) {
+          closeStart = list[idx];
+          cursorByLen.set(tickLen, idx + 1);
+        }
+      }
+      if (closeStart !== -1) {
+        out += push(line.slice(i, closeStart + tickLen));
+        i = closeStart + tickLen;
+      } else {
+        out += line.slice(i, openEnd);
+        i = openEnd;
+      }
+    }
+    return out;
+  };
+
+  const lines = raw.split(/(\r?\n)/);
+  const out: string[] = [];
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+  let fenceBuf = "";
+
+  for (let idx = 0; idx < lines.length; idx += 2) {
+    const line = lines[idx];
+    const eol = lines[idx + 1] ?? "";
+    if (inFence) {
+      fenceBuf += line + eol;
+      const closeMatch = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        out.push(push(fenceBuf));
+        fenceBuf = "";
+        inFence = false;
+      }
+      continue;
+    }
+    const openMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (openMatch && !(openMatch[1][0] === "`" && openMatch[2].includes("`"))) {
+      inFence = true;
+      fenceChar = openMatch[1][0];
+      fenceLen = openMatch[1].length;
+      fenceBuf = line + eol;
+      continue;
+    }
+    out.push(maskInlineCode(line) + eol);
+  }
+  if (inFence && fenceBuf) {
+    out.push(push(fenceBuf));
+  }
+  return out.join("");
+};
 
 /**
  * AI 응답 텍스트를 마크다운 엔진이 잘 해석할 수 있도록 전처리하는 함수 (UNIDORM 규격)
  */
-const preprocessMarkdown = (rawText: string): string => {
+export const preprocessMarkdown = (rawText: string): string => {
   if (!rawText) return rawText;
 
   let text = rawText;
+
+  // 코드 블록·인라인 코드는 모든 전처리 정규식 대상에서 제외한다.
+  const codePlaceholders: string[] = [];
+  let markerPrefix = "\u0000CODE_";
+  while (text.includes(markerPrefix)) {
+    markerPrefix += "X_";
+  }
+  const restoreRe = new RegExp(`${markerPrefix}(\\d+)\u0000`, "g");
+  const resolvePlaceholders = (s: string) =>
+    codePlaceholders.length > 0
+      ? s.replace(restoreRe, (_, idx) => codePlaceholders[Number(idx)] ?? "")
+      : s;
+  text = maskCodeRegions(text, markerPrefix, codePlaceholders);
 
   // 0. URL이 비어 있는 출처 마크다운 링크 항목 제거 ([제목](), - [제목]() 등)
   text = text.replace(
@@ -151,12 +295,28 @@ const preprocessMarkdown = (rawText: string): string => {
     (match, label, link, nakedScheme, nakedDomain) => {
       if (link) {
         const { cleaned, rest } = cleanUrl(link);
+        if (UNLINKED_HOST_RE.test(cleaned)) {
+          const plain = cleaned.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+          const rawLabel = resolvePlaceholders(String(label || "")).trim();
+          const unwrappedLabel = rawLabel.replace(/^`+|`+$/g, "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").trim();
+          const isSameHost =
+            !unwrappedLabel ||
+            unwrappedLabel.toLowerCase() === plain.toLowerCase() ||
+            /^(?:www\.)?(?:sugang|cyber)\.inu\.ac\.kr(?=[/:?#\\]|$)/i.test(unwrappedLabel);
+          return `${isSameHost ? plain : `${rawLabel} (${plain})`}${rest}`;
+        }
         return `[${label}](${ensureHttpScheme(cleaned)})${rest}`;
       } else if (nakedScheme) {
         const { cleaned, rest } = cleanUrl(nakedScheme);
+        if (UNLINKED_HOST_RE.test(cleaned)) {
+          return `${cleaned.replace(/^https?:\/\//i, "").replace(/^www\./i, "")}${rest}`;
+        }
         return `<${cleaned}>${rest}`;
       } else if (nakedDomain) {
         const { cleaned, rest } = cleanUrl(nakedDomain);
+        if (UNLINKED_HOST_RE.test(cleaned)) {
+          return `${cleaned.replace(/^https?:\/\//i, "").replace(/^www\./i, "")}${rest}`;
+        }
         return `[${cleaned}](${ensureHttpScheme(cleaned)})${rest}`;
       }
       return match;
@@ -176,7 +336,7 @@ const preprocessMarkdown = (rawText: string): string => {
     return `&lt;${tag}&gt;`;
   });
 
-  return text;
+  return resolvePlaceholders(text);
 };
 
 /**
@@ -435,6 +595,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               ),
               a: ({ node: _node, children, href, ...props }: any) => {
                 if (!href || !href.trim()) return null;
+                if (isUnlinkedUrl(href)) return <>{children}</>;
                 return (
                   <a
                     {...props}
