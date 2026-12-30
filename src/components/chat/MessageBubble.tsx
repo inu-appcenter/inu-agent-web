@@ -506,6 +506,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               >
                 {act.label}
               </a>
+            ) : act.type === "PREFILL" && act.prompt ? (
+              <button
+                key={`${act.label}-${idx}`}
+                type="button"
+                onClick={() => (onReplyProactive ? onReplyProactive(act.prompt!) : onChipClick?.(act.prompt!))}
+                className="state-layer inline-flex h-10 items-center rounded-full bg-secondary-container px-4 text-label-md text-on-secondary-container transition-[transform,opacity] duration-150 active:scale-[0.97] motion-reduce:transition-none"
+              >
+                {act.label}
+              </button>
             ) : act.prompt ? (
               <button
                 key={`${act.label}-${idx}`}
