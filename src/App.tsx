@@ -23,6 +23,11 @@ import { useSnackbar } from "./components/m3/Snackbar";
 import { isTrustedMessage, postToParent } from "./utils/trustedMessage";
 import { isStandaloneAppMode } from "./utils/agentAuth";
 import { openIntipPopupSso } from "./utils/ssoBridge";
+import {
+  formatTimelineTimestamp,
+  shouldShowTimelineTimestamp,
+  toIsoDateTime,
+} from "./utils/timelineTimestamp";
 
 const appPortalBridge = createWebBridgeClient({
   nativeEventNames: ["intipAgentResult", "unidormAgentResult"],
@@ -974,53 +979,79 @@ export default function App() {
                   이전 메시지 더 보기
                 </button>
               )}
-              {currentRoom.messages.map((msg, idx) => {
-                const prevUserMsg = currentRoom.messages
-                  .slice(0, idx)
-                  .reverse()
-                  .find((m) => m.role === "user");
-                const lastUserQuery = prevUserMsg?.content;
+              {(() => {
                 const firstUnreadIdx = isTimelineActive
                   ? currentRoom.messages.findIndex((m) => m.isProactive && !m.readAt)
                   : -1;
+                const now = new Date();
 
-                return (
-                  <div key={msg.id} className="w-full">
-                    {idx === firstUnreadIdx && idx > 0 && (
-                      <div className="my-4 flex items-center gap-3" role="separator" aria-label="여기까지 읽었어요">
-                        <span className="h-px flex-1 bg-outline-variant" />
-                        <span className="text-label-md text-on-surface-variant">여기까지 읽었어요</span>
-                        <span className="h-px flex-1 bg-outline-variant" />
-                      </div>
-                    )}
-                    <MessageBubble
-                      message={msg}
-                      lastUserQuery={lastUserQuery}
-                      isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
-                      onConfirmTask={respondToConfirmation}
-                      onProactiveFeedback={submitMessageFeedback}
-                      onReplyProactive={handlePrefillPrompt}
-                      onAction={(url) => {
-                        if (url) window.open(url, "_blank", "noopener,noreferrer");
-                      }}
-                      onRetry={(q) => {
-                        const queryToSend = q || lastUserQuery;
-                        if (queryToSend) sendMessage(queryToSend);
-                      }}
-                      onChipClick={(chip) => sendMessage(chip)}
-                      onConfirmAction={(payload) => {
-                        if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
-                          sendMessage(payload.prompt.trim());
-                        } else if (payload?.roomName) {
-                          sendMessage(
-                            `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`,
-                          );
-                        }
-                      }}
-                    />
-                  </div>
-                );
-              })}
+                return currentRoom.messages.map((msg, idx) => {
+                  const prevMsg = idx > 0 ? currentRoom.messages[idx - 1] : undefined;
+                  const prevUserMsg = currentRoom.messages
+                    .slice(0, idx)
+                    .reverse()
+                    .find((m) => m.role === "user");
+                  const lastUserQuery = prevUserMsg?.content;
+                  const showUnreadSeparator = idx === firstUnreadIdx && idx > 0;
+                  const timestampLabel =
+                    isTimelineActive && shouldShowTimelineTimestamp(msg.timestamp, prevMsg?.timestamp)
+                      ? formatTimelineTimestamp(msg.timestamp, now)
+                      : null;
+
+                  return (
+                    <div key={msg.id} className="w-full">
+                      {showUnreadSeparator && (
+                        <div className="my-4 flex items-center gap-3" role="separator" aria-label="여기까지 읽었어요">
+                          <span className="h-px flex-1 bg-outline-variant" />
+                          <span className="text-label-md text-on-surface-variant">여기까지 읽었어요</span>
+                          <span className="h-px flex-1 bg-outline-variant" />
+                        </div>
+                      )}
+                      {timestampLabel && (
+                        <div
+                          className={
+                            idx === 0 || showUnreadSeparator
+                              ? "mb-4 flex justify-center"
+                              : "-mt-2 mb-4 flex justify-center"
+                          }
+                        >
+                          <time
+                            dateTime={toIsoDateTime(msg.timestamp)}
+                            className="text-body-sm tabular-nums text-on-surface-variant"
+                          >
+                            {timestampLabel}
+                          </time>
+                        </div>
+                      )}
+                      <MessageBubble
+                        message={msg}
+                        lastUserQuery={lastUserQuery}
+                        isTaskActive={idx === currentRoom.messages.length - 1 && !isLoading}
+                        onConfirmTask={respondToConfirmation}
+                        onProactiveFeedback={submitMessageFeedback}
+                        onReplyProactive={handlePrefillPrompt}
+                        onAction={(url) => {
+                          if (url) window.open(url, "_blank", "noopener,noreferrer");
+                        }}
+                        onRetry={(q) => {
+                          const queryToSend = q || lastUserQuery;
+                          if (queryToSend) sendMessage(queryToSend);
+                        }}
+                        onChipClick={(chip) => sendMessage(chip)}
+                        onConfirmAction={(payload) => {
+                          if (typeof payload?.prompt === "string" && payload.prompt.trim()) {
+                            sendMessage(payload.prompt.trim());
+                          } else if (payload?.roomName) {
+                            sendMessage(
+                              `${payload.roomName} ${payload.seatNo ? payload.seatNo + "번 " : ""}좌석 배정 신청을 진행해줘`,
+                            );
+                          }
+                        }}
+                      />
+                    </div>
+                  );
+                });
+              })()}
             </div>
           )}
         </div>
